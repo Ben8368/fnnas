@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Match the internal Qualcomm serdev driver, not removable USB controllers.
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]*", DRIVERS=="hci_uart_qca", TAG+="systemd", ENV{SYSTEMD_WANTS}+="umi-bluetooth-address@%k.service"

@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 scripts = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(scripts))
@@ -16,6 +17,21 @@ spec.loader.exec_module(native)
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_bluez_archive_digest_fails_before_staging_or_running_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            root = work / "staging"
+            for entry in ("tmp", "dev", "usr/sbin"):
+                (root / entry).mkdir(parents=True, exist_ok=True)
+            archive = work / "bad-bluez.deb"
+            archive.write_bytes(b"not the pinned Debian package")
+            with patch.object(native.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "BlueZ ARM64 archive SHA-256 mismatch"):
+                    native.install_bluez(root, archive)
+            run.assert_not_called()
+            for entry in ("tmp", "dev", "usr/sbin"):
+                self.assertEqual(list((root / entry).iterdir()), [])
+
     def test_prepare_preserves_vendor_userspace_and_drops_donor_mounts(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
@@ -32,9 +48,10 @@ class NativeRootfsTests(unittest.TestCase):
             legacy_rule = root / native.LEGACY_USB_GETTY_RULE
             legacy_rule.parent.mkdir(parents=True, exist_ok=True)
             legacy_rule.write_bytes((overlay / native.LEGACY_USB_GETTY_RULE).read_bytes())
-            dnsmasq = root / "usr/sbin/dnsmasq"
-            dnsmasq.parent.mkdir(parents=True)
-            dnsmasq.touch(mode=0o755)
+            for tool in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli"):
+                executable = root / tool
+                executable.parent.mkdir(parents=True, exist_ok=True)
+                executable.touch(mode=0o755)
             donor_getty_want = root / native.DONOR_GETTY_WANT
             donor_getty_want.parent.mkdir(parents=True, exist_ok=True)
             donor_getty_want.symlink_to("/lib/systemd/system/serial-getty@.service")
@@ -77,12 +94,14 @@ class NativeRootfsTests(unittest.TestCase):
                     member.size = 3
                     archive.addfile(member, io.BytesIO(b"abc"))
             uuid = "00000000-0000-4000-8000-000000000000"
-            for name in ("usr/bin/openssl", "usr/bin/python3", "usr/sbin/blockdev"):
+            for name in ("usr/bin/openssl", "usr/bin/python3", "usr/bin/findmnt", "usr/bin/btrfs", "usr/sbin/blockdev"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
                 path.chmod(0o755)
-            native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
+            with patch.object(native, "install_bluez", return_value={}), patch.object(native, "install_raid_glibc") as glibc:
+                native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
+            glibc.assert_called_once_with(root, None)
             self.assertEqual((root / "etc/fstab").read_text(), native.FSTAB.format(uuid=uuid))
             self.assertTrue((root / "usr/trim").is_dir())
             self.assertEqual(hook.stat().st_mode & 0o111, 0)
@@ -92,6 +111,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual((root / "etc/systemd/system/resize-rootfs.service").readlink(), Path("/dev/null"))
             self.assertEqual((root / "etc/systemd/system/multi-user.target.wants/umi-usb-acm.service").readlink(),
                              Path("/usr/lib/systemd/system/umi-usb-acm.service"))
+            self.assertEqual((root / native.NATIVE_WANTS / native.ROOT_GROW_UNIT).readlink(),
+                             Path(f"/usr/lib/systemd/system/{native.ROOT_GROW_UNIT}"))
             self.assertEqual((root / native.USB_GETTY_MASK).readlink(), Path("/dev/null"))
             self.assertFalse(legacy_rule.exists())
             self.assertFalse(donor_getty_want.is_symlink())

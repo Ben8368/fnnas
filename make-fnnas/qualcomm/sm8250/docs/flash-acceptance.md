@@ -48,4 +48,18 @@ PowerShell 可逐步执行相同命令（用 `$serial` 保存序列号）；每�
 - **日志与存储。** 如果容量异常或出现报错，先不要重启、初始化、扩容或改分区。网页登录后的事件日志和 USB 摘要都不能代替内核与系统 journal。通过本地 USB 网络上的 SSH 登录管理员会话，用 `sudo bash collect-boot-evidence.sh 0` 将**完整内核 journal、系统 journal、dmesg、warning 以上日志、失败服务和只读 GPT**收集到电脑。`-1` 或 Boot ID 可选择保留的历史启动；块设备、dmesg 和服务状态始终是采集当时的现场。保留 boot ID、设备时间和单调启动时间；看到 `[collection failed: …]` 要核对具体缺失段。若系统没有启动到 journald/SSH，使用恢复路径检查已有的 pstore/持久 journal，不把缺失日志当成没有错误。对照块设备与分区容量、SCSI LUN、根挂载、Btrfs 实际容量和向导候选；匹配型号不能证明小容量设备可安全用作数据盘。只在获准使用、已核对节点的独立测试盘上做读写。原始日志留在本地，外发前审查并脱敏。
 - **重启与恢复。** 从已安装的 fnOS 请求进入 Fastboot，确认目标设备成功枚举，再重启回同一套 fnOS 并复查登录和存储。保留启动日志、镜像与内核包摘要、源提交和 Linux 提交；只有使用 CI 时才记录 Run ID 与 Attempt。分别记录内核、fnOS 用户态和 OTA 的实际验收结果。
 
-系统盘容量划分参见源代码树中的 `make-fnnas/qualcomm/sm8250/docs/umi-storage-layout.md`，刷机和镜像组装都不执行这项操作。
+系统盘容量划分参见 [Umi 存储布局](umi-storage-layout.md)。在已切分的 64 GiB 布局上，原生镜像首次启动时自动将根 Btrfs 扩至现有分区边界。
+
+### 蓝牙控制器与出厂地址
+
+`hci0` 和 `QCA setup on UART is completed` 只能确认传输和固件加载。用 `sudo btmgmt --index 0 config` 检查控制器状态。若仅缺 `public-address`，先从该台设备的原厂系统或可信备份核对其公用蓝牙地址。蓝牙与 Wi-Fi 的地址需分别核对。
+
+原生 Umi 镜像提供 `umi-bluetooth-address@.service`。镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。将核实的单行地址保存到 root 所有、模式为 `0600` 的 `/etc/umi-bluetooth-address`。下次启动时内部 QCA6390 的 udev 事件会触发服务。要在当前启动中配置，重载 systemd 后运行 `sudo systemctl start umi-bluetooth-address@hci0.service`，实际索引以本机为准。
+
+分别检查 `btmgmt info` 回读地址和 `bluetoothctl show` 的控制器状态，再实际扫描、配对、连接测试设备并重启复测。2026-12-01 的真机 `6.18.66-csot90-sm8250` 已确认 BlueZ 运行且控制器仅缺公用地址，仍待核实这台设备的出厂地址。
+
+### 原生 ARM64 网页下载权限
+
+在网页上传独立测试文件，记录本机 SHA-256；用同一普通账号先通过 SSH 读回，再用网页下载并在电脑上单独校验。重启后再核对文件、存储卷 UUID 和下载字节。网页列表能看到文件、SSH 能读取文件，都不等同于网页下载成功。
+
+2026-12-01 的真机短时跟踪确认，厂商 ARM64 `multiple-downloads` 用旧 `faccessat` 传入 fnOS 权限查询选择器 `-0x5452` 和 `MAY_READ`，原内核在文件描述符解析阶段返回 `EBADF`。发布档位单独接入这个选择器，转发给 `faccessat2` 使用的同一 ACL 检查器，保留调用者权限、路径及组参数校验；不拦截其他 fd，不移植其他私有操作，也无需修改卷 ACL。在隔离的 ARM64 虚拟机上挂载测试用 Btrfs (`-o trimacl`)，以 root 运行 `scripts/tests/probe_umi_legacy_trim_access.py /run/volume`，验证允许、拒绝、非法参数、非特权用户不能代查与普通访问。该测试不能代替设备网页下载。

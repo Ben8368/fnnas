@@ -40,7 +40,9 @@ snapshot() {
 	case $root in btrfs|ext4) ;; *) root=unavailable ;; esac
 	printf 'UMI_BOOTLOG/1 BEGIN\nkernel=%s\nrootfs=%s\n%s\ndtbo_sha256=%s\n' \
 		"$kernel" "$root" "$boot_fields" "${dtbo:-unavailable}"
-	if ip -o -4 address show dev umiusb0 2>/dev/null | grep -F ' 172.16.42.1/24 ' >/dev/null; then
+	if { ip -o -4 address show dev umiusb0 2>/dev/null || true
+	     ip -o -4 address show dev umiusb0-ovs 2>/dev/null || true; } |
+		grep -F ' 172.16.42.1/24 ' >/dev/null; then
 		printf 'setup_ipv4=172.16.42.1/24\n'
 	else
 		printf 'setup_ipv4=unavailable\n'

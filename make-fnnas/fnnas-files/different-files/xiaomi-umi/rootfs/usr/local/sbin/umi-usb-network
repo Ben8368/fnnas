@@ -2,14 +2,27 @@
 # SPDX-License-Identifier: GPL-2.0-only
 set -euo pipefail
 
-name=/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0/ifname
-[[ -r $name && $(< "$name") == umiusb0 && -d /sys/class/net/umiusb0 ]] || exit 1
-ip -4 address replace 172.16.42.1/24 brd + dev umiusb0
-ip link set dev umiusb0 up
+ncm=/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0
+[[ -r $ncm/ifname && $(< "$ncm/ifname") == umiusb0 && -d /sys/class/net/umiusb0 ]] || exit 1
+host=$(< "$ncm/host_addr")
+[[ $host =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || exit 1
+
+# Explicitly activate the setup profile if udev/NCM carrier detection did not
+# autoconnect it. Do not disturb an existing vendor profile or the OVS path.
+if ! ip link show dev umiusb0-ovs >/dev/null 2>&1; then
+	active=$(nmcli -g GENERAL.CONNECTION dev show umiusb0)
+	if [[ -z $active || $active == -- ]]; then
+		nmcli --wait 15 connection up uuid 2b2c397a-9dae-4e23-afca-d930aa1a5df4 ifname umiusb0
+	fi
+fi
 
 # This is an isolated setup link, not a router or DNS server. Never read the
-# vendor/host dnsmasq configuration and never listen on another interface.
+# vendor/host dnsmasq configuration or serve any client other than the USB
+# peer, even if an administrator adds another port to the OVS bridge.
+# NetworkManager owns the address. The fnOS OVS toggle moves it to or
+# from the OVS internal port; follow hotplug without assigning it twice.
 exec /usr/sbin/dnsmasq --conf-file=/dev/null --pid-file= --keep-in-foreground --port=0 \
-	--interface=umiusb0 --except-interface=lo --bind-interfaces \
-	--dhcp-range=172.16.42.2,172.16.42.2,255.255.255.0,10m \
+	--interface=umiusb0 --interface=umiusb0-ovs --except-interface=lo --bind-dynamic \
+	--dhcp-range=172.16.42.0,static,255.255.255.0,10m \
+	--dhcp-host="$host,172.16.42.2" --dhcp-ignore=tag:!known \
 	--dhcp-option=3 --dhcp-option=6 --leasefile-ro --quiet-dhcp

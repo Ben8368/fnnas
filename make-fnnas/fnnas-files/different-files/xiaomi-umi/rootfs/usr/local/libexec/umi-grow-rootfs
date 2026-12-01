@@ -1,0 +1,89 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Fill the verified Umi 64 GiB userdata partition with its mounted root Btrfs."""
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+
+ROOT_DEVICE = Path("/dev/sda34")
+ROOT_SYSFS = Path("/sys/class/block/sda34")
+ROOT_BYTES = 64 * 1024**3
+ROOT_START = 2_883_584 * 8  # The kernel reports units of 512 bytes.
+POLICY = Path("/etc/umi-build/rootfs-policy.json")
+DEVICETREE = Path("/sys/firmware/devicetree/base")
+COMPATIBLE = DEVICETREE / "compatible"
+MODEL = DEVICETREE / "model"
+STOCK_DTBO_MODEL = b"Qualcomm Technologies, Inc. xiaomi umi"
+
+
+def output(*argv):
+    env = {**os.environ, "LC_ALL": "C"}
+    return subprocess.check_output(argv, text=True, env=env).strip()
+
+
+def btrfs_size(uuid):
+    info = output("btrfs", "filesystem", "show", "--raw", "/")
+    devices = re.findall(r"^\s*devid\s+(\d+)\s+size\s+(\d+)\s+used\s+\d+\s+path\s+(\S+)\s*$", info, re.M)
+    if (not re.search(rf"\buuid:\s+{re.escape(uuid)}\s*$", info, re.M)
+            or not re.search(r"^\s*Total devices 1\s", info, re.M)
+            or len(devices) != 1 or devices[0][0] != "1"
+            or Path(devices[0][2]).resolve() != ROOT_DEVICE):
+        raise ValueError("expected the Umi userdata partition as the sole Btrfs member")
+    return int(devices[0][1])
+
+
+def is_umi():
+    if COMPATIBLE.is_file() and b"xiaomi,umi" in COMPATIBLE.read_bytes().split(b"\0"):
+        return True
+    # The stock DTBO can replace the root node's compatible property.
+    return MODEL.is_file() and MODEL.read_bytes().rstrip(b"\0") == STOCK_DTBO_MODEL
+
+
+def grow():
+    if not is_umi():
+        print("Umi root growth skipped: board is not Xiaomi Umi")
+        return
+    if (not ROOT_SYSFS.is_dir() or (ROOT_SYSFS / "partition").read_text().strip() != "34"
+            or "PARTNAME=userdata" not in (ROOT_SYSFS / "uevent").read_text().splitlines()
+            or int((ROOT_SYSFS / "start").read_text()) != ROOT_START
+            or int((ROOT_SYSFS / "size").read_text()) * 512 != ROOT_BYTES
+            or int((ROOT_SYSFS.parent / "sda/queue/logical_block_size").read_text()) != 4096):
+        print("Umi root growth skipped: userdata does not match the verified 64 GiB layout")
+        return
+
+    device = ROOT_DEVICE.stat()
+    device_number = f"{os.major(device.st_rdev)}:{os.minor(device.st_rdev)}"
+    if (not stat.S_ISBLK(device.st_mode) or (ROOT_SYSFS / "dev").read_text().strip() != device_number
+            or int(output("blockdev", "--getsize64", str(ROOT_DEVICE))) != ROOT_BYTES):
+        raise ValueError("userdata device does not match its kernel partition metadata")
+    uuid = json.loads(POLICY.read_text())["root_uuid"]
+    source, fstype, fsroot, mounted_uuid, options = output(
+        "findmnt", "-rn", "-M", "/", "-o", "SOURCE,FSTYPE,FSROOT,UUID,OPTIONS"
+    ).split()
+    if (Path(source).resolve() != ROOT_DEVICE or fstype != "btrfs" or fsroot != "/"
+            or mounted_uuid != uuid or "rw" not in options.split(",")):
+        raise ValueError("mounted root does not match the writable native Umi Btrfs image")
+
+    before = btrfs_size(uuid)
+    if before == ROOT_BYTES:
+        print(f"Umi root Btrfs already spans {ROOT_BYTES} bytes ({uuid})")
+        return
+    if not 0 < before < ROOT_BYTES:
+        raise ValueError(f"unexpected root Btrfs device size: {before}")
+    print(output("btrfs", "filesystem", "resize", "max", "/"))
+    after = btrfs_size(uuid)
+    if after != ROOT_BYTES:
+        raise ValueError(f"root Btrfs device size after resize: {after}, expected {ROOT_BYTES}")
+    print(f"Umi root Btrfs grew from {before} to {after} bytes ({uuid})")
+
+
+if __name__ == "__main__":
+    try:
+        grow()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Umi root growth failed: {error}")

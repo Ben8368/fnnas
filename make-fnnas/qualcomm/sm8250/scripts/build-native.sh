@@ -106,7 +106,14 @@ tar --numeric-owner --xattrs --xattrs-include='*' --acls --selinux \
 rm -- "$scratch/rootfs.tar"
 uuid=$(uuidgen -r | tr '[:upper:]' '[:lower:]')
 bash "$scripts/apply-files.sh" "$staged"
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$report" "$firmware" "$firmware_sha" "$uuid"
+native_packages=()
+if [[ -n ${UMI_RAID_GLIBC_DEB:-} ]]; then
+    native_packages+=(--raid-glibc "$(realpath -e -- "$UMI_RAID_GLIBC_DEB")")
+fi
+if [[ -n ${UMI_BLUEZ_DEB:-} ]]; then
+    native_packages+=(--bluez-deb "$(realpath -e -- "$UMI_BLUEZ_DEB")")
+fi
+"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$report" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"
     install -m644 "$kernel/$package_record" "$staged/etc/umi-build/$provenance"

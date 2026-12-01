@@ -111,13 +111,17 @@ def verify_created(before, after, root_device, filesystem_bytes):
     tail = result["unallocated_tail_for_user_storage"]
     start = natural(part["start"], "data partition start")
     size = natural(part["size"], "data partition size")
-    slack = tail["end_lba_inclusive"] + 1 - start - size
-    if start != tail["start_lba"] or not 0 <= slack * result["sector_bytes"] < ALIGN_BYTES:
+    sector_bytes = result["sector_bytes"]
+    tail_end = tail["end_lba_inclusive"] + 1
+    expected_end = tail_end // (ALIGN_BYTES // sector_bytes) * (ALIGN_BYTES // sector_bytes)
+    slack = tail_end - start - size
+    if start != tail["start_lba"] or start + size != expected_end:
         raise ValueError("data partition does not match the planned tail")
     if UUID(part["type"]) != UUID("a19d880f-05fc-4d3b-a006-743f0f84911e"):
         raise ValueError("expected the Linux RAID partition type from the fnOS system-disk path")
     guid = UUID(part["uuid"])
-    if not guid.int or str(guid) in {str(UUID(p["uuid"])) for p in original["partitions"]}:
+    if (not guid.int or guid == UUID(original["id"])
+            or guid in {UUID(p["uuid"]) for p in original["partitions"]}):
         raise ValueError("missing or reused data PARTUUID")
     return result | {"mode": "read-only GPT verification; not fnOS volume acceptance",
                      "data_partition": {"node": node, "bytes": size * result["sector_bytes"],

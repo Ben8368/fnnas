@@ -84,12 +84,14 @@ if [[ $out == kernel-out ]]; then
             exit 1
         fi
     done < "$trim/series"
-    fix="$here/../../../sources/trimafs-vm-arm64.patch"
-    digest=$(sha256sum "$fix"); digest=${digest%% *}
-    git -C linux apply --whitespace=nowarn "$fix" || {
-        printf '%s\t%s\tconflict\n' "${fix##*/}" "$digest" >> "$manifest"; exit 1;
-    }
-    printf '%s\t%s\tapplied\n' "${fix##*/}" "$digest" >> "$manifest"
+    for fix in "$here/../../../sources/trimafs-vm-arm64.patch" \
+               "$here/../../patches/sm8250-6.18/0075-fnOS-legacy-faccessat-read-check.patch"; do
+        digest=$(sha256sum "$fix"); digest=${digest%% *}
+        git -C linux apply --whitespace=nowarn "$fix" || {
+            printf '%s\t%s\tconflict\n' "${fix##*/}" "$digest" >> "$manifest"; exit 1;
+        }
+        printf '%s\t%s\tapplied\n' "${fix##*/}" "$digest" >> "$manifest"
+    done
 fi
 linux/scripts/kconfig/merge_config.sh -m -O "$out" main-boot/kernel.config "${fragments[@]}"
 make -C linux O="$work/$out" olddefconfig
