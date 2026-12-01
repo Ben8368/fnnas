@@ -1,0 +1,86 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Supply an operator-provisioned public Bluetooth address to Umi's QCA6390."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+BOARD = Path("/sys/firmware/devicetree/base/compatible")
+CONTROLLERS = Path("/sys/class/bluetooth")
+ADDRESS = Path("/etc/umi-bluetooth-address")
+BTMGMT = "/usr/bin/btmgmt"
+
+
+def compatible(path, value):
+    return path.is_file() and value in path.read_bytes().split(b"\0")
+
+
+def read_address(path):
+    address = path.read_text(encoding="ascii").strip().upper()
+    if (not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address)
+            or address == "00:00:00:00:00:00" or int(address[:2], 16) & 3):
+        raise ValueError("Expected a nonzero, globally assigned public Bluetooth address")
+    return address
+
+
+def mgmt(index, *command):
+    reply = subprocess.run([BTMGMT, "--index", index, *command], check=False,
+                           capture_output=True, text=True, timeout=3,
+                           env={**os.environ, "LC_ALL": "C"})
+    return reply.stdout if reply.returncode == 0 else ""
+
+
+def provision(index, address):
+    # The udev add event can arrive before the kernel exposes MGMT options.
+    for _ in range(12):
+        info = mgmt(index, "info")
+        if re.search(r"^\s*addr [0-9A-Fa-f:]{17}\b", info, re.MULTILINE):
+            print("Controller already configured")
+            return
+        config = mgmt(index, "config")
+        missing = re.search(r"^\s*missing options: ([^\r\n]*)", config, re.MULTILINE)
+        if missing:
+            if missing[1].strip() != "public-address":
+                raise ValueError("Controller is not missing only its public address")
+            break
+        time.sleep(0.25)
+    else:
+        raise ValueError("Controller did not expose its configuration options")
+
+    if not mgmt(index, "public-addr", address):
+        raise ValueError("BlueZ could not request the public address")
+    # The kernel programs the controller asynchronously after MGMT replies.
+    for _ in range(12):
+        if re.search(rf"^\s*addr {re.escape(address)}\b", mgmt(index, "info"),
+                     re.MULTILINE | re.IGNORECASE):
+            print("Controller reports the provisioned public address")
+            return
+        time.sleep(0.25)
+    raise ValueError("Controller did not report the provisioned public address")
+
+
+def main(controller):
+    if not re.fullmatch(r"hci[0-9]+", controller):
+        raise ValueError("Expected an hci controller name")
+    device = (CONTROLLERS / controller).resolve(strict=True)
+    if not compatible(BOARD, b"xiaomi,umi") or not any(
+        compatible(parent / "of_node/compatible", b"qcom,qca6390-bt") for parent in device.parents
+    ):
+        raise ValueError("Controller is not the Umi QCA6390 UART device")
+    provision(controller[3:], read_address(ADDRESS))
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) != 2:
+            raise ValueError("Expected one hci controller name")
+        main(sys.argv[1])
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        # A timeout exception can contain the command line, including the address.
+        print(f"Umi Bluetooth: {type(exc).__name__}" if isinstance(exc, subprocess.TimeoutExpired)
+              else f"Umi Bluetooth: {exc}", file=sys.stderr)
+        sys.exit(1)

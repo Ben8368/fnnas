@@ -71,6 +71,7 @@ class UmiStorageTests(unittest.TestCase):
 
     def created_fixture(self):
         self.data["partitiontable"]["table-length"] = "64"
+        self.data["partitiontable"]["id"] = "0154b13a-ffa2-4eda-88e8-be51c8425080"
         self.data["partitiontable"]["partitions"][0]["uuid"] = "12345678-1234-4321-9876-0123456789ab"
         after = self.smaller_capture()
         after["partitiontable"]["partitions"].append({
@@ -88,6 +89,8 @@ class UmiStorageTests(unittest.TestCase):
     def test_reject_wrong_created_layout(self):
         after = self.created_fixture()
         for key, value in (("start", 19660799), ("size", 42541052), ("size", 1024),
+                           ("size", 42540799), ("size", 42540801),
+                           ("uuid", self.data["partitiontable"]["id"]),
                            ("type", self.data["partitiontable"]["partitions"][-1]["type"]),
                            ("uuid", self.data["partitiontable"]["partitions"][-1]["uuid"]),
                            ("node", "/dev/sdf1")):

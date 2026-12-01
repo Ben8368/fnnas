@@ -1,0 +1,37 @@
+Subject: [PATCH] fs: honor the fnOS read-access selector in legacy faccessat
+
+The native ARM64 multiple-downloads service passes -0x5452 in dfd to
+faccessat(2), not faccessat2(2). The normal fd lookup returns EBADF
+before the fnOS ACL checker sees the request. Route only the observed
+selector to the existing checker with flags zero; retain the same
+credential, mode, pathname and group validation as faccessat2. Do not
+make any other private operations available through this legacy syscall.
+
+---
+diff --git a/fs/open.c b/fs/open.c
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -551,8 +551,3 @@
+-SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+-{
+-	return do_faccessat(dfd, filename, mode, 0);
+-}
+-
+ /*
+  * fnOS 私有接口: faccessat2() 的 dfd 传下面的魔数时, 转去执行 trim 私有功能
+  * (路径一律相对当前目录解析). -0x5452 是 "TR".
+@@ -578,6 +573,14 @@
+ 	TRIM_SYSCALL_RESERVED_LAST = -0x5000,	/* -20480 */
+ };
+ 
++SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
++{
++	/* Native ARM64 fnOS download service uses the old syscall. */
++	if (dfd == TRIM_SYSCALL_FACCESSAT)
++		return trim_syscall_faccessat(AT_FDCWD, filename, mode, 0);
++	return do_faccessat(dfd, filename, mode, 0);
++}
++
+ SYSCALL_DEFINE4(faccessat2, int, dfd, const char __user *, filename, int, mode,
+ 		int, flags)
+ {

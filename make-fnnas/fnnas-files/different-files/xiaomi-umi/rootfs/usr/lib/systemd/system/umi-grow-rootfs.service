@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Grow the native Umi root Btrfs on 64 GiB userdata
+After=local-fs.target
+Before=trim_init.service
+ConditionPathExists=/etc/umi-build/rootfs-policy.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/umi-grow-rootfs
+TimeoutStartSec=120s
+
+[Install]
+WantedBy=multi-user.target

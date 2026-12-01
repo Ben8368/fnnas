@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Provision the public Bluetooth address for Umi %I
+ConditionPathExists=/etc/umi-bluetooth-address
+ConditionFileIsExecutable=/usr/bin/btmgmt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/umi-bluetooth-address %I
+TimeoutStartSec=30s

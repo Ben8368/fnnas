@@ -3,6 +3,7 @@
 """Configure a pinned, extracted fnOS staging tree and check a built image."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -22,6 +23,8 @@ REQUIRED_FIRMWARE = QCA6390_FIRMWARE | {
 FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
 UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
 USB_ACM_UNIT = "umi-usb-acm.service"
+ROOT_GROW_UNIT = "umi-grow-rootfs.service"
+NATIVE_WANTS = "etc/systemd/system/multi-user.target.wants"
 USB_GETTY_MASK = "etc/systemd/system/serial-getty@ttyGS0.service"
 DONOR_GETTY = "serial-getty@ttyAMA0.service"
 DONOR_GETTY_WANT = Path(f"etc/systemd/system/getty.target.wants/{DONOR_GETTY}")
@@ -38,6 +41,7 @@ CONSOLE_FILES = {
     "usr/lib/systemd/system/umi-usb-network.service": 0o644,
     "usr/lib/systemd/system/umi-usb-bootlog.service": 0o644,
     "etc/NetworkManager/conf.d/90-umi-usb-setup.conf": 0o644,
+    "etc/NetworkManager/system-connections/umi-usb-setup.nmconnection": 0o600,
     "etc/udev/rules.d/80-umi-csot-backlight.rules": 0o644,
     "etc/systemd/network/10-umi-usb-setup.link": 0o644,
     "usr/local/sbin/umi-serial-console": 0o755,
@@ -47,6 +51,11 @@ CONSOLE_FILES = {
     "etc/systemd/pstore.conf.d/90-umi-boot-log.conf": 0o644,
 }
 NATIVE_SUPPORT_FILES = {
+    f"usr/lib/systemd/system/{ROOT_GROW_UNIT}": 0o644,
+    "usr/local/libexec/umi-grow-rootfs": 0o755,
+    "etc/udev/rules.d/85-umi-bluetooth-address.rules": 0o644,
+    "usr/local/libexec/umi-bluetooth-address": 0o755,
+    "usr/lib/systemd/system/umi-bluetooth-address@.service": 0o644,
     "etc/udev/rules.d/90-umi-ufs-protect.rules": 0o644,
     "usr/local/libexec/umi-share-tls": 0o755,
     "usr/lib/systemd/system/umi-share-tls.service": 0o644,
@@ -58,6 +67,30 @@ DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-up
                "etc/initramfs/post-update.d/zz-update-uinitrd")
 STAGING_MODES = {"/": 0o755, "/etc": 0o755, "/usr": 0o755, "/root": 0o700}
 
+BLUEZ_VERSION = "5.66-1+deb12u2"
+BLUEZ_DEB = f"bluez_{BLUEZ_VERSION}_arm64.deb"
+BLUEZ_SHA256 = "e99de09d48321f36f87d9e0017c57b57c6e38203b17b28640094a18c1d98905d"
+BLUEZ_URL = f"https://deb.debian.org/debian/pool/main/b/bluez/{BLUEZ_DEB}"
+BLUEZ_FILES = ("usr/bin/btmgmt", "usr/bin/bluetoothctl", "usr/libexec/bluetooth/bluetoothd",
+               "usr/share/doc/bluez/copyright", "usr/share/dbus-1/system-services/org.bluez.service")
+
+RAID_GLIBC_VERSION = "2.41-12+deb13u5"
+RAID_GLIBC_DEB = f"libc6_{RAID_GLIBC_VERSION}_arm64.deb"
+RAID_GLIBC_DEB_SHA256 = "0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5"
+RAID_GLIBC_URL = f"https://deb.debian.org/debian/pool/main/g/glibc/{RAID_GLIBC_DEB}"
+RAID_GLIBC_DIR = "usr/lib/umi-raid456-glibc"
+RAID_GLIBC_FILES = {
+    "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1": (
+        RAID_GLIBC_DIR + "/ld-linux-aarch64.so.1", 0o755,
+        "8839358cf3489b3399256c8ad6daff5147e61023cc3dd584966dfb3eb1928035"),
+    "usr/lib/aarch64-linux-gnu/libc.so.6": (
+        RAID_GLIBC_DIR + "/libc.so.6", 0o644,
+        "8ca3645e66bacafe8f1f0d3a1919ec2b1f3931ec99015beec432a88ec5a4704e"),
+    "usr/share/doc/libc6/copyright": (
+        "usr/share/doc/umi-raid456-glibc/copyright", 0o644,
+        "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d"),
+}
+
 # These are Umi adaptations of the pinned donor. Keep its enablement and
 # adjust only the hardware or runtime prerequisite that was found missing.
 DONOR_MODULE_REQUESTS = {
@@ -68,15 +101,29 @@ DONOR_MODULE_REQUESTS = {
 }
 SHARE_TLS = "umi-share-tls.service"
 SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
+RPC_BROKER_READY = ("Wants=rpc_broker.service\nAfter=rpc_broker.service\n[Service]\n"
+                    "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c "
+                    "'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n")
 NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/trim_init.service": (
         "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
-    # rpc_broker is Type=simple and can still be creating its socket after
-    # systemd marks it active. WebDAV exits if its first connection fails.
-    "etc/systemd/system/webdav.service": (
-        "/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + "Wants=rpc_broker.service\n"
-        "After=rpc_broker.service\n[Service]\n"
-        "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c 'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n"),
+    # Type=simple does not wait for the socket. These clients exit if their
+    # initial connection races rpc_broker at startup.
+    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + RPC_BROKER_READY),
+    "etc/systemd/system/multiple-downloads.service": (
+        "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
+    "etc/systemd/system/trim_tfa.service": ("/usr/trim/bin/trim_tfa", "[Unit]\n" + RPC_BROKER_READY),
+    # With no running containers the vendor invokes `docker stop` without
+    # arguments, making an otherwise healthy Docker shutdown fail.
+    "etc/systemd/system/docker.service": (
+        "/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock",
+        "[Service]\nExecStop=\n"
+        "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
+        "[ -z \"$$ids\" ] || exec /usr/bin/docker stop --time 3 $$ids'\n"),
+    # Keep the daemon as the main PID so that Type=notify can accept READY=1.
+    "etc/systemd/system/nmbd.service": (
+        "/usr/sbin/nmbd -D $NMBDOPTIONS", "[Service]\nExecStart=\n"
+        "ExecStart=/usr/sbin/nmbd --foreground --no-process-group $NMBDOPTIONS\n"),
     "etc/systemd/system/smbftpd.service": (
         "/usr/trim/bin/smbftpd -D", SHARE_TLS_REQUIRED + "[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n"),
     "etc/systemd/system/share_service.service": (
@@ -109,10 +156,15 @@ NATIVE_SERVICE_POLICY = {
     # loader checks the real ABI before these optional vendor programs run.
     "etc/systemd/system/upnp.service": (
         "/usr/trim/bin/upnp_service", "[Service]\nExecCondition=/lib/ld-linux-aarch64.so.1 --list /usr/trim/bin/upnp_service\n"),
+    # The pinned donor's RAID456 helper imports __isoc23_strtoul@GLIBC_2.38.
+    # Use the matching isolated loader only for this process.
     "etc/systemd/system/trim_raid_check.service": (
         "/usr/trim/bin/check_raid456_resync_status",
         "[Unit]\nConditionPathExistsGlob=/sys/block/md*/md/level\n"
-        "[Service]\nExecCondition=/lib/ld-linux-aarch64.so.1 --list /usr/trim/bin/check_raid456_resync_status\n"),
+        "[Service]\nExecCondition=/bin/sh -c 'grep -qsEx \"raid[456]\" /sys/block/md*/md/level'\n"
+        "ExecStart=\n"
+        f"ExecStart=/{RAID_GLIBC_DIR}/ld-linux-aarch64.so.1 --inhibit-cache "
+        f"--library-path /{RAID_GLIBC_DIR} /usr/trim/bin/check_raid456_resync_status\n"),
 }
 EXIM_TMPFILES = "etc/tmpfiles.d/90-umi-exim.conf"
 # Debian exim4-base.postinst creates this directory; the donor archive omits it.
@@ -249,7 +301,69 @@ def fix_donor_boot_services(root, system):
     mask.symlink_to("/dev/null")
 
 
-def prepare(root, report, firmware, firmware_sha256, uuid):
+def install_raid_glibc(root, archive):
+    with tempfile.TemporaryDirectory(prefix="umi-raid-glibc-") as scratch:
+        scratch = Path(scratch)
+        if archive is None:
+            archive = scratch / RAID_GLIBC_DEB
+            subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                            "--proto", "=https", "--proto-redir", "=https", "--retry", "3",
+                            "--max-time", "120", "--output", archive, RAID_GLIBC_URL], check=True)
+        if digest(archive, "sha256") != RAID_GLIBC_DEB_SHA256:
+            raise ValueError("Debian RAID456 runtime archive SHA-256 mismatch")
+        extracted = scratch / "data"
+        subprocess.run(["dpkg-deb", "--extract", archive, extracted], check=True)
+        for member, (name, mode, sha256) in RAID_GLIBC_FILES.items():
+            source = extracted / member
+            if source.is_symlink() or not source.is_file() or digest(source, "sha256") != sha256:
+                raise ValueError(f"Debian RAID456 runtime member mismatch: {member}")
+            target = inside(root, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as payload, target.open("xb") as stream:
+                shutil.copyfileobj(payload, stream)
+            target.chmod(mode)
+
+
+def install_bluez(root, archive):
+    # Install through the donor's dpkg, so maintainer scripts, conffiles and
+    # package metadata agree and the target's package manager can update it.
+    # A native ARM64 host or registered qemu-aarch64 binfmt is required.
+    tmpdir = inside(root, "tmp")
+    no_start = inside(root, "usr/sbin") / "policy-rc.d"
+    devnull = inside(root, "dev") / "null"
+    if any(path.exists() or path.is_symlink() for path in (no_start, devnull)):
+        raise ValueError("Unexpected daemon start policy or /dev/null in donor staging")
+    with tempfile.TemporaryDirectory(prefix="umi-bluez-", dir=tmpdir) as tmp:
+        deb = Path(tmp) / BLUEZ_DEB
+        if archive is None:
+            subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                            "--proto", "=https", "--proto-redir", "=https", "--retry", "3",
+                            "--max-time", "120", "--output", deb, BLUEZ_URL], check=True)
+        else:
+            shutil.copyfile(archive, deb)
+        if digest(deb, "sha256") != BLUEZ_SHA256:
+            raise ValueError("Debian BlueZ ARM64 archive SHA-256 mismatch")
+        try:
+            os.mknod(devnull, stat.S_IFCHR | 0o666, os.makedev(1, 3))
+            devnull.chmod(0o666)
+            with no_start.open("x", encoding="ascii") as policy:
+                policy.write("#!/bin/sh\nexit 101\n")
+            no_start.chmod(0o755)
+            command = ["chroot", root]
+            subprocess.run([*command, "/usr/bin/dpkg", "-i", "/" + str(deb.relative_to(root))], check=True)
+            status = subprocess.check_output([*command, "/usr/bin/dpkg-query", "-W",
+                                              "-f=${Status}\t${Version}", "bluez"], text=True)
+            if status != f"install ok installed\t{BLUEZ_VERSION}":
+                raise ValueError("BlueZ installation was not fully configured")
+        finally:
+            no_start.unlink(missing_ok=True)
+            devnull.unlink(missing_ok=True)
+    return {"deb": BLUEZ_DEB, "sha256": BLUEZ_SHA256, "version": BLUEZ_VERSION,
+            "source": f"https://sources.debian.org/src/bluez/{BLUEZ_VERSION}/",
+            "files": {name: digest(inside(root, name), "sha256") for name in BLUEZ_FILES}}
+
+
+def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, bluez_deb=None):
     layout = json.loads((report / "partitions.json").read_text())
     info = json.loads((report / "image-info.json").read_text())
     part = next(part for part in layout["partitions"] if part["number"] == info["root_partition"])
@@ -309,9 +423,10 @@ def prepare(root, report, firmware, firmware_sha256, uuid):
         if not path.is_file() or path.is_symlink():
             raise ValueError(f"Umi board file is missing from the board overlay: {name}")
         path.chmod(mode)
-    dnsmasq = inside(root, "usr/sbin/dnsmasq")
-    if not dnsmasq.is_file() or (dnsmasq.stat().st_mode & 0o111) == 0:
-        raise ValueError("The pinned donor must provide dnsmasq-base for isolated USB DHCP")
+    for name in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli"):
+        dependency = inside(root, name)
+        if not dependency.is_file() or not dependency.stat().st_mode & 0o111:
+            raise ValueError(f"Missing native USB setup dependency: {name}")
     # The board overlay's enrolment getty is for the legacy Debian image only.
     # Drop its udev trigger and mask only this tty, not other consoles.
     rule = Path(LEGACY_USB_GETTY_RULE)
@@ -327,12 +442,13 @@ def prepare(root, report, firmware, firmware_sha256, uuid):
     pstore_link = inside(root, PSTORE_LINK.parent) / PSTORE_LINK.name
     if not pstore_link.is_symlink() or pstore_link.readlink() != Path(PSTORE_UNIT):
         raise ValueError("The pinned donor must enable systemd-pstore")
-    wants = inside(root, "etc/systemd/system/multi-user.target.wants")
+    wants = inside(root, NATIVE_WANTS)
     wants.mkdir(exist_ok=True)
-    acm_link = wants / USB_ACM_UNIT
-    if acm_link.exists() or acm_link.is_symlink():
-        raise ValueError("Unexpected pre-existing Umi USB ACM enablement")
-    acm_link.symlink_to(f"/usr/lib/systemd/system/{USB_ACM_UNIT}")
+    for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT):
+        link = wants / unit
+        if link.exists() or link.is_symlink():
+            raise ValueError(f"Unexpected pre-existing Umi enablement: {unit}")
+        link.symlink_to(f"/usr/lib/systemd/system/{unit}")
     # Pin out donor kernel packages without rewriting dpkg's installed metadata.
     held = sorted({line.split("\t", 1)[0] for line in (report / "packages.txt").read_text().splitlines()
                    if line.startswith(("linux-image-", "linux-headers-", "linux-modules-"))})
@@ -341,16 +457,21 @@ def prepare(root, report, firmware, firmware_sha256, uuid):
     preferences = inside(root, "etc/apt/preferences.d")
     preferences.mkdir(exist_ok=True)
     replace_file(preferences / "99-umi-no-donor-kernel", f"Package: {' '.join(held)}\nPin: version *\nPin-Priority: -1\n")
-    for name in ("usr/bin/openssl", "usr/bin/python3", "usr/sbin/blockdev"):
+    for name in ("usr/bin/openssl", "usr/bin/python3", "usr/bin/findmnt", "usr/bin/btrfs", "usr/sbin/blockdev"):
         path = inside(root, name)
         if not path.is_file() or not path.stat().st_mode & 0o111:
             raise ValueError(f"Missing executable Umi userspace dependency: {name}")
     install_firmware(root, firmware, firmware_sha256)
+    install_raid_glibc(root, raid_glibc)
+    bluez = install_bluez(root, bluez_deb)
     policy = {"root_uuid": uuid, "removed_donor_module_versions": info["rootfs"]["kernel_module_versions"],
               "original_fstab": original, "corrected_modes": mode_changes,
               "disabled_donor_module_requests": DONOR_MODULE_REQUESTS,
               "masked_units": (*UPDATE_MASKS, DONOR_GETTY), "disabled_donor_hooks": disabled_hooks,
               "donor_wsdd2_exec": f"/{WSD_DAEMON} -4", "apt_pinned_packages": held,
+              "raid_glibc": {"deb": RAID_GLIBC_DEB, "sha256": RAID_GLIBC_DEB_SHA256,
+                             "source": f"https://sources.debian.org/src/glibc/{RAID_GLIBC_VERSION}/"},
+              "bluez": bluez,
               "ota": "vendor OTA unverified; do not run upgrades on Umi"}
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
@@ -371,6 +492,17 @@ def verify(image, kernel, uuid):
                 policy = json.loads(guest.cat("/etc/umi-build/rootfs-policy.json"))
                 if policy.get("root_uuid") != uuid:
                     raise ValueError("RootFS policy UUID does not match the image")
+                bluez = policy.get("bluez", {})
+                hashes = bluez.get("files", {})
+                if (bluez.get("sha256") != BLUEZ_SHA256 or bluez.get("version") != BLUEZ_VERSION
+                        or hashes.keys() != set(BLUEZ_FILES) or any(
+                            guest.is_symlink(f"/{name}") or guest.checksum("sha256", f"/{name}") != sha
+                            for name, sha in hashes.items())):
+                    raise ValueError("BlueZ runtime or copyright bytes mismatch")
+                if guest.readlink("/etc/systemd/system/bluetooth.target.wants/bluetooth.service") not in {
+                    "/lib/systemd/system/bluetooth.service", "/usr/lib/systemd/system/bluetooth.service"
+                }:
+                    raise ValueError("BlueZ service not enabled")
                 firmware = json.loads(guest.cat("/etc/umi-build/firmware.json"))["files"]
                 if not REQUIRED_FIRMWARE <= firmware.keys():
                     raise ValueError("Incomplete on-image firmware manifest")
@@ -396,11 +528,11 @@ def verify(image, kernel, uuid):
                 for unit in (*UPDATE_MASKS, DONOR_GETTY):
                     if guest.readlink(f"/etc/systemd/system/{unit}") != "/dev/null":
                         raise ValueError(f"Update mask lost: {unit}")
-                if (guest.readlink(f"/etc/systemd/system/multi-user.target.wants/{USB_ACM_UNIT}")
-                        != f"/usr/lib/systemd/system/{USB_ACM_UNIT}"
-                        or guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT
-                        or not guest.is_file(PSTORE_UNIT)):
-                    raise ValueError("Umi USB setup or systemd-pstore service is not enabled")
+                for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT):
+                    if guest.readlink(f"/{NATIVE_WANTS}/{unit}") != f"/usr/lib/systemd/system/{unit}":
+                        raise ValueError(f"Umi service is not enabled: {unit}")
+                if guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT or not guest.is_file(PSTORE_UNIT):
+                    raise ValueError("systemd-pstore service is not enabled")
                 if (guest.readlink(f"/{USB_GETTY_MASK}") != "/dev/null"
                         or guest.exists(f"/{LEGACY_USB_GETTY_RULE}")
                         or not guest.is_file("/usr/sbin/dnsmasq")
@@ -419,6 +551,12 @@ def verify(image, kernel, uuid):
                 if (guest.is_symlink(f"/{EXIM_TMPFILES}") or guest.cat(f"/{EXIM_TMPFILES}") != EXIM_LOG_POLICY
                         or guest.statns(f"/{EXIM_TMPFILES}")["st_mode"] & 0o7777 != 0o644):
                     raise ValueError("Exim log directory policy was not preserved")
+                for name, mode, sha256 in RAID_GLIBC_FILES.values():
+                    path = f"/{name}"
+                    if (guest.is_symlink(path) or not guest.is_file(path)
+                            or guest.statns(path)["st_mode"] & 0o7777 != mode
+                            or guest.checksum("sha256", path) != sha256):
+                        raise ValueError(f"RAID456 compatibility runtime mismatch: {name}")
                 for name, mode in (CONSOLE_FILES | NATIVE_SUPPORT_FILES).items():
                     if not guest.is_file(f"/{name}") or (guest.statns(f"/{name}")["st_mode"] & 0o7777) != mode:
                         raise ValueError(f"Umi console file missing or wrong mode: {name}")
@@ -458,6 +596,8 @@ if __name__ == "__main__":
         stage.add_argument(name, type=Path)
     stage.add_argument("firmware_sha256")
     stage.add_argument("uuid")
+    stage.add_argument("--raid-glibc", type=Path, help="use a cached copy of the pinned Debian ARM64 archive")
+    stage.add_argument("--bluez-deb", type=Path, help="use a cached copy of the pinned BlueZ ARM64 archive")
     check = commands.add_parser("verify")
     check.add_argument("image", type=Path)
     check.add_argument("kernel", type=Path)
@@ -470,7 +610,7 @@ if __name__ == "__main__":
             root = args.root.resolve(strict=True)
             if root == Path("/"):
                 raise ValueError("use a dedicated staging directory")
-            prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid)
+            prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid, args.raid_glibc, args.bluez_deb)
         else:
             verify(args.image, args.kernel, args.uuid)
     except (OSError, KeyError, ValueError, RuntimeError, StopIteration, subprocess.CalledProcessError, tarfile.TarError) as error:

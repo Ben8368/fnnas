@@ -59,3 +59,9 @@ sudo python3 rehearse-umi-storage.py GPT_JSON --disk-bytes DISK_BYTES \
 重启后 USB ACM 在 COM11 恢复，串口确认 `/dev/sda34` 使用同一个 Btrfs UUID 并挂载 `/fs`（`trimafs`）。通过 USB NCM 打开 fnOS 1.1.31 网页，设备信息显示系统安装空间总容量 **63.75 GB**。Btrfs 的设备边界仍为 64 GiB，网页使用文件系统统计值。建卷向导的选盘页只显示主盘 `sda` 的 **162.28 GB 可用**，选择后提供 Basic 和 Linear，辅助 LUN 没有列为建卷候选。在选盘步骤退出，等待验证能保留保护 MBR 和备用 GPT 数组位置的建卷路径。
 
 延长隔离 QEMU 启动观察后，预置第 35 项的快照在 5666 端口返回 HTTP 200，同时识别 64 GiB 根分区和 174,247,116,800 字节的数据分区。本次仅验证 Web 服务正常启动，建卷向导的格式化和登记仍待测试。记录见 `out/umi-fixes-20261201/6.18.66-isolated-web-followup-systemd.log`。
+
+### 64 GiB 布局上的原生镜像启动扩容
+
+原生镜像中的根 Btrfs 按实际内容组装。`umi-grow-rootfs.service` 在正常启动时检查 Umi 设备树、`userdata` 的编号、起点、逻辑扇区大小和 64 GiB 容量，以及构建记录中的根 UUID。只有可写的单设备根 Btrfs 对应这块分区时才填满分区。已达到目标容量时直接退出。原厂未切分的 userdata 保持原有文件系统容量。
+
+2026-12-01 在 `6.18.66-csot90-sm8250` 真机上运行同一扩容脚本，根 Btrfs 从 8,922,333,184 字节扩至 68,719,476,736 字节。网页设备信息显示系统安装空间 63.72 GB。网页 Basic 数据卷和上传的 1 MiB 验收文件在重启后均保持可读，根及数据卷 UUID 与重启前一致，验收文件 SHA-256 与上传前一致。现有镜像的原地扩容已验证，新镜像自动执行的 systemd 路径待验证。

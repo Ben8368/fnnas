@@ -2,7 +2,8 @@
 [Unit]
 Description=Xiaomi Mi 10 fnOS USB setup link and isolated DHCP
 Requires=umi-usb-acm.service
-After=umi-usb-acm.service
+Wants=NetworkManager.service
+After=umi-usb-acm.service NetworkManager.service
 PartOf=umi-usb-acm.service
 ConditionPathExists=/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0/ifname
 
