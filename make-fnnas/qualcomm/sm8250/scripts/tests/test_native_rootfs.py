@@ -25,7 +25,7 @@ class NativeRootfsTests(unittest.TestCase):
                          "usr/trim", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
                 (root / name).mkdir(parents=True)
             overlay = scripts.parents[2] / "fnnas-files/different-files/xiaomi-umi/rootfs"
-            for name in native.CONSOLE_FILES:
+            for name in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes((overlay / name).read_bytes())
@@ -77,6 +77,11 @@ class NativeRootfsTests(unittest.TestCase):
                     member.size = 3
                     archive.addfile(member, io.BytesIO(b"abc"))
             uuid = "00000000-0000-4000-8000-000000000000"
+            for name in ("usr/bin/openssl", "usr/bin/python3", "usr/sbin/blockdev"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                path.chmod(0o755)
             native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
             self.assertEqual((root / "etc/fstab").read_text(), native.FSTAB.format(uuid=uuid))
             self.assertTrue((root / "usr/trim").is_dir())
@@ -97,6 +102,11 @@ class NativeRootfsTests(unittest.TestCase):
                 self.assertIn(f"ExecStart={command}\n", unit.read_text())
                 self.assertEqual(unit.stat().st_mode & 0o111, 0)
                 self.assertEqual((root / native.service_dropin(path)).read_text(), dropin)
+            ftp = root / native.service_dropin("etc/systemd/system/smbftpd.service")
+            self.assertIn("[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n", ftp.read_text())
+            nfs_tracker = root / native.service_dropin("usr/lib/systemd/system/nfsdcld.service")
+            self.assertIn("[Unit]\nPartOf=nfs-server.service\n", nfs_tracker.read_text())
+            self.assertIn("LogRateLimitBurst=200\n", nfs_tracker.read_text())
             self.assertEqual((root / native.EXIM_TMPFILES).read_text(), native.EXIM_LOG_POLICY)
             self.assertEqual(zram.read_text(), "zram\n")
             self.assertEqual((root / "etc/modules-load.d/modules.conf").readlink(), Path("../modules"))
@@ -104,7 +114,7 @@ class NativeRootfsTests(unittest.TestCase):
                 self.assertEqual((root / name).read_text(), "# donor\n" + "".join(f"# Umi: {m}\n" for m in modules))
             self.assertIn("ExecStart=/usr/trim/bin/wsdd2 -4", (root / native.WSD_UNIT).read_text())
             self.assertFalse((root / "etc/systemd/system/serial-getty@.service").is_symlink())
-            for name, mode in native.CONSOLE_FILES.items():
+            for name, mode in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES).items():
                 self.assertEqual((root / name).stat().st_mode & 0o777, mode)
             self.assertEqual((root / "usr/local/sbin/umi-serial-console").stat().st_mode & 0o777, 0o755)
             self.assertEqual((root / "usr/local/sbin/umi-power").stat().st_mode & 0o777, 0o755)
@@ -115,14 +125,15 @@ class NativeRootfsTests(unittest.TestCase):
 
     def test_qca6390_firmware_must_be_complete_and_cannot_include_other_chips(self):
         for paths, error in (
-            (native.QCA6390_FIRMWARE - {"qca/htnv20.bin"}, "must be supplied together"),
-            (native.QCA6390_FIRMWARE | {"qca/hpbtfw21.tlv"}, "Unexpected firmware path"),
+            (native.REQUIRED_FIRMWARE - {"qca/htnv20.bin"}, "Firmware bundle missing"),
+            (native.REQUIRED_FIRMWARE - {native.VENUS_FIRMWARE}, "Firmware bundle missing"),
+            (native.REQUIRED_FIRMWARE | {"qca/hpbtfw21.tlv"}, "Unexpected firmware path"),
         ):
             with self.subTest(paths=paths), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 firmware = root / "firmware.tar"
                 with tarfile.open(firmware, "w") as archive:
-                    for path in sorted(native.REQUIRED_FIRMWARE | paths):
+                    for path in sorted(paths):
                         member = tarfile.TarInfo(path)
                         member.size = 3
                         archive.addfile(member, io.BytesIO(b"abc"))

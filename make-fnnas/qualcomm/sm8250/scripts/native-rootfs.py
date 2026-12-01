@@ -14,8 +14,11 @@ import tempfile
 from base_image import digest, mounted, open_disk, inventory
 
 
-REQUIRED_FIRMWARE = {"qcom/sm8250/a650_zap.mbn", "qcom/a650_gmu.bin", "qcom/a650_sqe.fw"}
 QCA6390_FIRMWARE = {"qca/htbtfw20.tlv", "qca/htnv20.bin"}
+VENUS_FIRMWARE = "qcom/sm8250/xiaomi/elish/venus.mbn"
+REQUIRED_FIRMWARE = QCA6390_FIRMWARE | {
+    "qcom/sm8250/a650_zap.mbn", "qcom/a650_gmu.bin", "qcom/a650_sqe.fw", VENUS_FIRMWARE,
+}
 FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
 UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
 USB_ACM_UNIT = "umi-usb-acm.service"
@@ -43,6 +46,11 @@ CONSOLE_FILES = {
     "etc/systemd/journald.conf.d/90-umi-boot-log.conf": 0o644,
     "etc/systemd/pstore.conf.d/90-umi-boot-log.conf": 0o644,
 }
+NATIVE_SUPPORT_FILES = {
+    "etc/udev/rules.d/90-umi-ufs-protect.rules": 0o644,
+    "usr/local/libexec/umi-share-tls": 0o755,
+    "usr/lib/systemd/system/umi-share-tls.service": 0o644,
+}
 PSTORE_LINK = Path("etc/systemd/system/sysinit.target.wants/systemd-pstore.service")
 PSTORE_UNIT = "/lib/systemd/system/systemd-pstore.service"
 DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-update-ukernel-ver",
@@ -58,14 +66,21 @@ DONOR_MODULE_REQUESTS = {
     "etc/modules-load.d/trim-rk_vcodec.conf": ("rga3", "rknpu", "rk_vcodec"),
     "etc/modules-load.d/trim-zfs.conf": ("zfs",),
 }
-TLS_CERT = "/usr/trim/etc/ssl.crt/ca.crt"
+SHARE_TLS = "umi-share-tls.service"
+SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
 NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/trim_init.service": (
         "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
+    # rpc_broker is Type=simple and can still be creating its socket after
+    # systemd marks it active. WebDAV exits if its first connection fails.
     "etc/systemd/system/webdav.service": (
-        "/usr/trim/bin/webdav", f"[Unit]\nConditionPathExists={TLS_CERT}\n"),
+        "/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + "Wants=rpc_broker.service\n"
+        "After=rpc_broker.service\n[Service]\n"
+        "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c 'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n"),
     "etc/systemd/system/smbftpd.service": (
-        "/usr/trim/bin/smbftpd -D", f"[Unit]\nConditionPathExists={TLS_CERT}\n"),
+        "/usr/trim/bin/smbftpd -D", SHARE_TLS_REQUIRED + "[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n"),
+    "etc/systemd/system/share_service.service": (
+        "/usr/trim/bin/share_service", f"[Unit]\nWants={SHARE_TLS}\nAfter={SHARE_TLS}\n"),
     "etc/systemd/system/led-set.service": (
         "/usr/trim/bin/system_setled.sh", "[Unit]\nConditionPathExists=/boot/board.json\n"),
     "etc/systemd/system/set_gpio-init.service": (
@@ -78,6 +93,12 @@ NATIVE_SERVICE_POLICY = {
         "/sbin/upsmon -F", "[Service]\n"
         "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver|netclient) exit 0;; *) exit 1;; esac'\n"
         "ExecCondition=/usr/bin/grep -Eiq '^[[:space:]]*MONITOR[[:space:]]+' /etc/nut/upsmon.conf\n"),
+    # The donor starts this tracker with nfs-server but leaves it running
+    # after rpc.nfsd closes the pipe. Propagate stop/restart and bound the
+    # transient burst between the server stopping and the tracker exiting.
+    "usr/lib/systemd/system/nfsdcld.service": (
+        "/usr/sbin/nfsdcld", "[Unit]\nPartOf=nfs-server.service\n"
+        "[Service]\nLogRateLimitIntervalSec=15s\nLogRateLimitBurst=200\n"),
     # No supported SMART devices is normal on the internal UFS. Leave the
     # scan and actionable errors enabled, including those on external disks.
     "usr/lib/systemd/system/smartmontools.service": (
@@ -187,8 +208,6 @@ def install_firmware(root, filename, expected):
             entries[str(path)] = member
         if not REQUIRED_FIRMWARE <= entries.keys():
             raise ValueError(f"Firmware bundle missing {sorted(REQUIRED_FIRMWARE - entries.keys())}")
-        if QCA6390_FIRMWARE & entries.keys() and not QCA6390_FIRMWARE <= entries.keys():
-            raise ValueError("QCA6390 Bluetooth patch and NVM must be supplied together")
         manifest = {}
         firmware = inside(root, "usr/lib/firmware")
         for name, member in sorted(entries.items()):
@@ -285,10 +304,10 @@ def prepare(root, report, firmware, firmware_sha256, uuid):
     fix_donor_boot_services(root, system)
     apply_native_service_policy(root)
     remove_donor_module_requests(root)
-    for name, mode in CONSOLE_FILES.items():
+    for name, mode in (CONSOLE_FILES | NATIVE_SUPPORT_FILES).items():
         path = inside(root, name)
         if not path.is_file() or path.is_symlink():
-            raise ValueError(f"Umi console file is missing from the board overlay: {name}")
+            raise ValueError(f"Umi board file is missing from the board overlay: {name}")
         path.chmod(mode)
     dnsmasq = inside(root, "usr/sbin/dnsmasq")
     if not dnsmasq.is_file() or (dnsmasq.stat().st_mode & 0o111) == 0:
@@ -322,8 +341,12 @@ def prepare(root, report, firmware, firmware_sha256, uuid):
     preferences = inside(root, "etc/apt/preferences.d")
     preferences.mkdir(exist_ok=True)
     replace_file(preferences / "99-umi-no-donor-kernel", f"Package: {' '.join(held)}\nPin: version *\nPin-Priority: -1\n")
+    for name in ("usr/bin/openssl", "usr/bin/python3", "usr/sbin/blockdev"):
+        path = inside(root, name)
+        if not path.is_file() or not path.stat().st_mode & 0o111:
+            raise ValueError(f"Missing executable Umi userspace dependency: {name}")
     install_firmware(root, firmware, firmware_sha256)
-    policy = {"removed_donor_module_versions": info["rootfs"]["kernel_module_versions"],
+    policy = {"root_uuid": uuid, "removed_donor_module_versions": info["rootfs"]["kernel_module_versions"],
               "original_fstab": original, "corrected_modes": mode_changes,
               "disabled_donor_module_requests": DONOR_MODULE_REQUESTS,
               "masked_units": (*UPDATE_MASKS, DONOR_GETTY), "disabled_donor_hooks": disabled_hooks,
@@ -345,6 +368,9 @@ def verify(image, kernel, uuid):
             with mounted(guest, part):
                 if guest.btrfs_subvolume_get_default("/") != 5 or guest.btrfs_subvolume_list("/"):
                     raise ValueError("Unexpected target Btrfs subvolume layout")
+                policy = json.loads(guest.cat("/etc/umi-build/rootfs-policy.json"))
+                if policy.get("root_uuid") != uuid:
+                    raise ValueError("RootFS policy UUID does not match the image")
                 firmware = json.loads(guest.cat("/etc/umi-build/firmware.json"))["files"]
                 if not REQUIRED_FIRMWARE <= firmware.keys():
                     raise ValueError("Incomplete on-image firmware manifest")
@@ -393,9 +419,12 @@ def verify(image, kernel, uuid):
                 if (guest.is_symlink(f"/{EXIM_TMPFILES}") or guest.cat(f"/{EXIM_TMPFILES}") != EXIM_LOG_POLICY
                         or guest.statns(f"/{EXIM_TMPFILES}")["st_mode"] & 0o7777 != 0o644):
                     raise ValueError("Exim log directory policy was not preserved")
-                for name, mode in CONSOLE_FILES.items():
+                for name, mode in (CONSOLE_FILES | NATIVE_SUPPORT_FILES).items():
                     if not guest.is_file(f"/{name}") or (guest.statns(f"/{name}")["st_mode"] & 0o7777) != mode:
                         raise ValueError(f"Umi console file missing or wrong mode: {name}")
+                policy = json.loads(guest.cat("/etc/umi-build/rootfs-policy.json"))
+                if policy.get("root_uuid") != uuid:
+                    raise ValueError("RootFS policy UUID does not match the image")
                 firmware = json.loads(guest.cat("/etc/umi-build/firmware.json"))
                 if not REQUIRED_FIRMWARE <= firmware["files"].keys() or any(
                     guest.checksum("sha256", f"/usr/lib/firmware/{name}") != sha

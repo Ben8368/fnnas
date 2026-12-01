@@ -56,6 +56,27 @@ if [[ $out == kernel-out ]]; then
             echo "Invalid trim patch: $patch" >&2; exit 1;
         }
         digest=$(sha256sum "$trim/$patch"); digest=${digest%% *}
+        rebase= reason=
+        if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ]]; then
+            case "$patch:$digest" in
+                0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch:80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0)
+                    rebase=trimacl; reason='super_block writeback context' ;;
+                0043-btrfs-7.0.9-btrfs.patch:55328ba2d9d2e113f1805e09d04cef9056e60a86accff275f314e1ee626b7799)
+                    rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling' ;;
+            esac
+        fi
+        if [[ $rebase ]]; then
+            rebased="$work/$patch.6.18.66"
+            python3 "$here/rebase-trim-patch-6.18.66.py" "$rebase" "$trim/$patch" "$rebased"
+            if ! git -C linux apply --whitespace=nowarn "$rebased"; then
+                printf '%s\t%s\tconflict\n' "$patch" "$digest" >> "$manifest"
+                exit 1
+            fi
+            rebased_digest=$(sha256sum "$rebased"); rebased_digest=${rebased_digest%% *}
+            printf '%s\t%s\trebased\t%s; applied patch SHA256 %s\n' \
+                "$patch" "$digest" "$reason" "$rebased_digest" >> "$manifest"
+            continue
+        fi
         if git -C linux apply --whitespace=nowarn "$trim/$patch"; then
             printf '%s\t%s\tapplied\n' "$patch" "$digest" >> "$manifest"
         else

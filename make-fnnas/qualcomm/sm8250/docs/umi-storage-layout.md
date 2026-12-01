@@ -25,7 +25,7 @@ sudo python3 rehearse-umi-storage.py GPT_JSON --disk-bytes DISK_BYTES \
 
 2026-11-27 离线演练：真机捕获的 34 项 GPT 在 4 KiB 扇区副本上重建并通过验证；改动仅限 `userdata` 长度，切分后原生 Btrfs 镜像通过 `btrfs check --readonly`，回滚后该副本的主、备 GPT 区域与切分前逐字节一致。此结果不是对真机原始 GPT 的字节备份，也没有验收真机启动、Btrfs 扩容或 fnOS 建卷。
 
-## 后续实施与验收（尚未在真机执行）
+## 实施与验收流程
 
 1. 保留原始 GPT 的可恢复备份，以及系统、应用配置、用户数据和现有可启动镜像；先在离线副本演练分区及恢复。真机修改需另行授权并从能确认根盘未挂载的维护环境进行。只缩短 `userdata` 的尾端，保留其编号、起点、名称、类型、PARTUUID 和 Btrfs UUID；不改其他分区或 LUN。如果旧 Btrfs 当前超过目标边界，停止，不裁剪块设备。
 2. 真机操作后，先确认原根 UUID 可启动、`userdata` 实际只有 64 GiB、分区表前 33 个条目未变；再把 Btrfs 增长到新的分区边界。此时仅使用 64 GiB 的分区增长，不允许自动吞掉整块 UFS。
@@ -43,3 +43,19 @@ sudo python3 rehearse-umi-storage.py GPT_JSON --disk-bytes DISK_BYTES \
 `prepare-umi-storage-fixture.py` 为这台 **256 GB / 4 KiB** Umi 生成独立的离线实验输入，不是刷机程序。传入 `sfdisk` JSON、之前独立核验的两个**仅元数据**文件及 SHA-256、当时单设备 Btrfs 的设备字节数和一个不存在的输出目录。工具核对主备表的 CRC、原始分区条目、布局和身份，拒绝包含最后一个 userdata 扇区的宽窗口备份。默认只模拟缩短 userdata；可选 `--test-data-guid UUID` 在试验副本中增加一个与飞牛路径编号、类型和容量一致的空条目。两个模式均保留原 PMBR、备份数组位置、厂商分区及填充字节。输出 `*.fixture` **不是通用镜像，不得用 fastboot 刷写**。测试 GUID 不得用于其他设备。
 
 `plan-umi-storage.py` 的 `--verify-after JSON` 用于检查缩尾后的逻辑 GPT；`--verify-created JSON` 专门检查该版系统盘路径新增的单个 RAID 类型分区（验证编号、起始位置、容量、PARTUUID 及其他分区不变）。两者都以切分前的 GPT 和 Btrfs 设备边界为输入；都不替代原始主备元数据对比。预留第 35 项只是避免 `parted` 重排 GPT 的一种待验证方案：仍需证明 fnOS 向导接受它、只格式化该分区、不重建整盘，并在重新启动后保留数据。
+
+### 2026-12-01 已安装镜像的离线复核
+
+用已刷入真机的 `6.18.66-csot90-sm8250` 内核和经 SHA-256 核验的原生 fnOS `rootfs.img`，在断网的 QEMU 快照中启动预置第 35 项的夹具。原版 `libndev.so` 对模拟主盘返回 `is_system=1`、`free_space_partno=35`。系统根分区保持 64 GiB，第 35 项为 174,247,116,800 字节。仅在快照中手动格式化第 35 项并以 `trimacl` 挂载，通过 `/fs` 写入及读回，验证 UID 2001 可读、UID 2002 被拒绝。真机本次串口日志也确认 `/fs` 已挂载为 `trimafs`。验收原始记录为 `out/umi-fixes-20261201/6.18.66-slot35-guest.log`。
+
+第 35 项的手动挂载和 ACL 已通过。飞牛向导选盘、注册存储空间、重新启动后的持久性仍待验收。保护规则已让真机辅助 UFS LUN 只读，硬盘信息页仍会列出其中两项。
+
+### 2026-12-01 真机系统分区扩至 64 GiB
+
+在 `ec04f57f` 上通过 Fastboot 临时启动从已安装 `6.18.66-csot90-sm8250` 镜像组装的 RAM 维护环境。维护程序核对 UFS 几何、主备 GPT 原始字节及 Btrfs 两份超级块。确认根盘未挂载后缩短 `userdata` 尾部，读回主备 GPT 并核对，前 33 个 GPT 条目、保护 MBR、备份表位置和 `userdata` 起点沿用原值。内核重新读取到 64 GiB 的分区后，在其中扩展根 Btrfs。串口回执确认分区和文件系统均为 68,719,476,736 字节，且两份 Btrfs 超级块均通过校验。原根 UUID 为 `b9549bcd-f198-46b3-8c8f-dfa4d0e550a7`。
+
+真机回执保存在 `out/umi-fixes-20261201/storage-64g/fastboot-20261201-122057-273202.log`。尾部未分配范围为 LBA 19,660,800–62,201,850，约 162.28 GiB。
+
+重启后 USB ACM 在 COM11 恢复，串口确认 `/dev/sda34` 使用同一个 Btrfs UUID 并挂载 `/fs`（`trimafs`）。通过 USB NCM 打开 fnOS 1.1.31 网页，设备信息显示系统安装空间总容量 **63.75 GB**。Btrfs 的设备边界仍为 64 GiB，网页使用文件系统统计值。建卷向导的选盘页只显示主盘 `sda` 的 **162.28 GB 可用**，选择后提供 Basic 和 Linear，辅助 LUN 没有列为建卷候选。在选盘步骤退出，等待验证能保留保护 MBR 和备用 GPT 数组位置的建卷路径。
+
+延长隔离 QEMU 启动观察后，预置第 35 项的快照在 5666 端口返回 HTTP 200，同时识别 64 GiB 根分区和 174,247,116,800 字节的数据分区。本次仅验证 Web 服务正常启动，建卷向导的格式化和登记仍待测试。记录见 `out/umi-fixes-20261201/6.18.66-isolated-web-followup-systemd.log`。

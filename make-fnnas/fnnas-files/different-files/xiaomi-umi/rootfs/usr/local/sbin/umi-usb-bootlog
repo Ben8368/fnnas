@@ -58,10 +58,10 @@ snapshot() {
 	printf 'UMI_BOOTLOG/1 END\n'
 }
 
-# The fixed J byte requests replay after a late host open or reconnect. No
+# Fixed J/A bytes request current/all-retained boot replay and follow. No
 # host text is interpreted as a command or passed to journalctl.
 debug_console() (
-	local tty=$1 key reader=
+	local tty=$1 key reader= boot marker
 	exec 3<>"$tty"
 	stop_reader() {
 		if [[ -n $reader ]]; then
@@ -73,12 +73,15 @@ debug_console() (
 	trap stop_reader EXIT
 	while true; do
 		if IFS= read -r -n 1 -t 10 -u 3 key; then
-			if [[ $key == J ]]; then
-				stop_reader
-				printf 'UMI_JOURNAL/1 BEGIN\r\n' >&3
-				journalctl --boot=0 --no-pager --output=short-monotonic --lines=all --follow >&3 &
-				reader=$!
-			fi
+			case $key in
+				J) boot=0; marker=BEGIN ;;
+				A) boot=all; marker='ALL BEGIN' ;;
+				*) continue ;;
+			esac
+			stop_reader
+			printf 'UMI_JOURNAL/1 %s\r\n' "$marker" >&3
+			journalctl --boot="$boot" --no-pager --all --output=short-monotonic --lines=all --follow >&3 &
+			reader=$!
 		else
 			# A timeout keeps the descriptor open; a hangup needs a fresh open.
 			(( $? > 128 )) || return 0
