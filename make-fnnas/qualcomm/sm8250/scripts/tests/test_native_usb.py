@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Host regressions for pre-enrollment USB diagnostics (no USB devices needed)."""
 import importlib.util
+import io
 from pathlib import Path
 import os
 import select
@@ -54,6 +55,27 @@ class NativeUsbTests(unittest.TestCase):
             "dtbo_index=unavailable", "panel_id=unavailable",
         ])
 
+    def test_split_journal_across_serial_chunks_and_reconnect(self):
+        kernel, system = io.BytesIO(), io.BytesIO()
+        split = capture.JournalSplit(kernel, system)
+        split.feed(b"UMI_BOOTLOG/1 BEGIN\r\nkernel=summary\nUMI_JOUR")
+        split.feed(b"NAL/1 ALL BEGIN\r\n[    0.000000] umi ker")
+        split.feed(b"nel: Starting\n                       detail\n[   10.100000] umi sshd[13]: Ready\n")
+        split.feed(b"-- Boot abc --\n[   10.200000] umi kernel: too long")
+        split.feed(b"x" * capture.MAX_SPLIT_LINE + b"\n[   10.30")
+        split.reset()
+        split.feed(b"0000] umi kernel: discarded\nUMI_JOURNAL/1 BEGIN\r\n"
+                   b"[    0.000001] umi kernel: Reconnected\n")
+        self.assertEqual(kernel.getvalue().splitlines(), [
+            b"UMI_JOURNAL/1 ALL BEGIN", b"[    0.000000] umi kernel: Starting",
+            b"                       detail", b"-- Boot abc --", b"UMI_JOURNAL/1 BEGIN",
+            b"[    0.000001] umi kernel: Reconnected",
+        ])
+        self.assertEqual(system.getvalue().splitlines(), [
+            b"UMI_JOURNAL/1 ALL BEGIN", b"[   10.100000] umi sshd[13]: Ready", b"-- Boot abc --",
+            b"UMI_JOURNAL/1 BEGIN",
+        ])
+
     def test_debug_reader_replays_only_on_fixed_request(self):
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
@@ -70,14 +92,15 @@ class NativeUsbTests(unittest.TestCase):
                 try:
                     os.write(master, b"x")
                     self.assertFalse(select.select([master], [], [], 0.2)[0])
-                    for _ in range(2):
-                        os.write(master, b"J")
+                    for request, boot, marker in ((b"J", b"0", b"BEGIN"), (b"A", b"all", b"ALL BEGIN"),
+                                                  (b"J", b"0", b"BEGIN")):
+                        os.write(master, request)
                         frame = b""
                         while b"--follow" not in frame:
                             self.assertTrue(select.select([master], [], [], 3)[0], repr(frame))
                             frame += os.read(master, 1024)
-                        self.assertIn(b"UMI_JOURNAL/1 BEGIN", frame)
-                        self.assertIn(b"--boot=0", frame)
+                        self.assertIn(b"UMI_JOURNAL/1 " + marker, frame)
+                        self.assertIn(b"--boot=" + boot, frame)
                         self.assertIn(b"--lines=all", frame)
                 finally:
                     os.killpg(reader.pid, 15)

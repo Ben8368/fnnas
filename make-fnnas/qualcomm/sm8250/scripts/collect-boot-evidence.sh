@@ -50,6 +50,7 @@ section 'Failed units (current)' systemctl --failed --full --no-pager
 section 'Journal disk usage' journalctl --disk-usage
 section 'Journald configuration' systemd-analyze cat-config systemd/journald.conf
 section 'Block devices (bytes) and SCSI addresses' lsblk --json --bytes -o NAME,KNAME,PATH,TYPE,SIZE,MODEL,HCTL,PARTLABEL,FSTYPE,MOUNTPOINTS
+section 'Block device read-only state' lsblk --bytes -o NAME,SIZE,TYPE,RO,HCTL,PARTLABEL
 section 'Root mount' findmnt -n --notruncate -o SOURCE,TARGET,FSTYPE,OPTIONS --target /
 section 'Root filesystem capacity (bytes)' df -B1 -T -- /
 section 'Btrfs capacity (bytes)' btrfs filesystem usage -b /
@@ -59,6 +60,19 @@ section 'Root disk partition table (read-only)' root_gpt
 section 'Process accounting (PID 1)' cat /proc/1/io
 section 'Visible process sample' ps -p 1,$$ -o pid,comm
 section 'Resource monitor services' systemctl show -p Id,LoadState,ActiveState,SubState,Result,MainPID resmon_service.service sysinfo_service.service
+section 'Native image firmware manifest' cat /etc/umi-build/firmware.json
+section 'Adreno, video codec and Bluetooth firmware hashes' sha256sum -- \
+    /lib/firmware/qcom/a650_gmu.bin /lib/firmware/qcom/a650_sqe.fw \
+    /lib/firmware/qcom/sm8250/a650_zap.mbn /lib/firmware/qcom/sm8250/xiaomi/elish/venus.mbn \
+    /lib/firmware/qca/htbtfw20.tlv /lib/firmware/qca/htnv20.bin
+section 'DRM, V4L2 and Bluetooth device drivers' bash -c '
+    shopt -s nullglob
+    for d in /sys/class/drm/renderD* /sys/class/video4linux/video* /sys/class/bluetooth/hci*; do
+        printf "%s driver=%s\n" "$d" "$(readlink -f "$d/device/driver")"
+        if [[ -r $d/name ]]; then cat "$d/name"; fi
+    done'
+section 'File protocol units' systemctl show -p Id,LoadState,ActiveState,Result,ConditionResult \
+    umi-share-tls.service webdav.service smbftpd.service share_service.service
 section 'ZFS installed module vermagic' modinfo -F vermagic zfs
 section 'Clock status' timedatectl status
 printf '\n===== COLLECTION END (status=%s) =====\n' "$failed"

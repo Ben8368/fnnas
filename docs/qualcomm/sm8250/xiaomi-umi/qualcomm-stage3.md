@@ -38,7 +38,7 @@ sudo bash renas -b xiaomi-umi -k 6.18.y -a true native \
   /path/to/new-output --refresh 90
 ```
 
-`native` 的底包位置可为 `-`（自动获取锁定包），输入需为可重读文件，工作目录用原生 Linux 文件系统。要求 `python3-guestfs`、可用的 appliance 内核、`btrfs-progs`、`rsync`、`mkbootimg`、`cpio`、`kmod`、`initramfs-tools-core`、`uuid-runtime`。固件 tar 仅放用户有权取得的 `qcom/`、`ath11k/` 下的常规文件，至少包含 `qcom/sm8250/a650_zap.mbn`、`qcom/a650_gmu.bin` 和 `qcom/a650_sqe.fw`；这些不是全量外设验收清单。固件 tar 整体摘要及每文件摘要都会保留。`action.yml` 的 `fnnas_board: xiaomi-umi` 使用同一入口，新增 `umi_boot_donor`、`umi_firmware_tar`、`umi_firmware_sha256`、`umi_refresh`。其他三个平台仍走原有 action 步骤。
+`native` 的底包位置可为 `-`（自动获取锁定包），输入需为可重读文件，工作目录用原生 Linux 文件系统。要求 `python3-guestfs`、可用的 appliance 内核、`btrfs-progs`、`rsync`、`mkbootimg`、`cpio`、`kmod`、`initramfs-tools-core`、`uuid-runtime`。固件 tar 仅放用户有权取得的 `qcom/`、`ath11k/` 下的常规文件和明确允许的 QCA6390 蓝牙固件。最低要求包括 Adreno 的 `qcom/sm8250/a650_zap.mbn`、`qcom/a650_gmu.bin`、`qcom/a650_sqe.fw`，Umi 设备树引用的 `qcom/sm8250/xiaomi/elish/venus.mbn`，以及 `qca/htbtfw20.tlv`、`qca/htnv20.bin`。固件 tar 整体摘要及每文件摘要都会保留。`action.yml` 的 `fnnas_board: xiaomi-umi` 使用同一入口，新增 `umi_boot_donor`、`umi_firmware_tar`、`umi_firmware_sha256`、`umi_refresh`。其他三个平台仍走原有 action 步骤。
 
 本地编译和组装可直接串联，`tools/ci-build.sh` 只是可复用的本地构建脚本，不依赖 Actions：
 

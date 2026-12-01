@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Prepare local fnOS WebDAV and FTPS certificates
+
+[Service]
+Type=oneshot
+StateDirectory=umi-share-tls
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/libexec/umi-share-tls
+RemainAfterExit=yes

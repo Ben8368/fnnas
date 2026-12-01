@@ -144,7 +144,7 @@ install -m644 "$scripts/../docs/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$scripts/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"
 cp -- "$staged/etc/umi-build/"*.json "$result/"
 mv -- "$report" "$result/base-audit"
-checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh "$provenance")
+checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
 if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(stock-dtbo.txt); fi
 (cd "$result"; sha256sum "${checksum_files[@]}" > SHA256SUMS)
 mv -Tn -- "$result" "$output"

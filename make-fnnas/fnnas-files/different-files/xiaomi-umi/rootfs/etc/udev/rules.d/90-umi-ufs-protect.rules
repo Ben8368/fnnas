@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Apply only to the internal Umi UFS controller. SCSI host ids and sdX names are dynamic.
+ACTION!="add|change", GOTO="umi_ufs_protect_end"
+SUBSYSTEM!="block", GOTO="umi_ufs_protect_end"
+KERNELS=="1d84000.ufshc", GOTO="umi_ufs_protect_match"
+GOTO="umi_ufs_protect_end"
+LABEL="umi_ufs_protect_match"
+
+# LUN 0 holds userdata at partition 34. Leave it, the parent disk and the
+# prospective user-data partition writable. Protect Android slots 1-33.
+SUBSYSTEMS=="scsi", KERNELS=="*:0:0:0", ENV{DEVTYPE}=="partition", ATTR{partition}=="[1-9]|[12][0-9]|3[0-3]", GOTO="umi_ufs_protect"
+# The other UFS LUNs are never NAS data candidates.
+SUBSYSTEMS=="scsi", KERNELS=="*:0:0:[1-5]", GOTO="umi_ufs_protect"
+GOTO="umi_ufs_protect_end"
+
+LABEL="umi_ufs_protect"
+ENV{UDISKS_IGNORE}="1"
+ENV{UDISKS_AUTO}="0"
+RUN+="/usr/sbin/blockdev --setro $devnode"
+LABEL="umi_ufs_protect_end"

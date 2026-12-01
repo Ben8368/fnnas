@@ -49,7 +49,7 @@ resolve_umi_linux() {
 
 # Only named, reviewed omissions. A digest binds the decision to the exact patch.
 apply_umi_armbian_patches() {
-    local linux=$1 selected=$2 patches=$3 manifest=$4 file name sha reason status
+    local linux=$1 selected=$2 patches=$3 manifest=$4 file name sha reason status replacement replacement_sha
     local -a files
     shopt -s nullglob
     files=("$patches"/*.patch)
@@ -62,6 +62,19 @@ apply_umi_armbian_patches() {
         sha=${sha%% *}
         printf '\n=== %s ===\n' "$name"
         reason=
+        if [[ $selected == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 &&
+            $name:$sha == 0005-ASoC-qcom-sm8250-Add-tdm-support.patch:0862b20784dfe2f1fb605623302cbe9aaa00894eaef6306c3050f6f29b9250f5 ]]; then
+            replacement=$(dirname -- "${BASH_SOURCE[0]}")/patches/sm8250-6.18/0074-sm8250-rebase-tdm-on-common-sdw.patch
+            replacement_sha=$(sha256sum < "$replacement") || return
+            replacement_sha=${replacement_sha%% *}
+            if ! git -C "$linux" apply --check "$replacement" || ! git -C "$linux" apply "$replacement"; then
+                printf '%s\t%s\tconflict\tTDM rebase failed on Linux 6.18.66\n' "$name" "$sha" >> "$manifest"
+                return 1
+            fi
+            printf '%s\t%s\treplaced\tArmbian TDM retained with common SoundWire lifecycle\n' "$name" "$sha" >> "$manifest"
+            printf '%s\t%s\tapplied\tLinux 6.18.66 TDM-only hw_params callback\n' "${replacement##*/}" "$replacement_sha" >> "$manifest"
+            continue
+        fi
         if [[ $selected != "$umi_linux_locked_commit" ]]; then
             case "$name:$sha" in
                 0002-drm-dsi-emit-panel-turn-on-off-signal-to-touchscreen.patch:610e0e8e19c4d376787faf485512c7805634a2a5070ab85cf2e916dda27a9619) reason='Native Umi panel does not use the Armbian touchscreen notifier' ;;

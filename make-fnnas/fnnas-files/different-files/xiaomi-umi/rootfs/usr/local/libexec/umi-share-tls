@@ -1,0 +1,81 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Supply local TLS identities for the fnOS WebDAV and FTPS services."""
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+
+
+def regular(path):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"Unexpected TLS path: {path}")
+    return path.is_file()
+
+
+def check_pair(cert, key):
+    if stat.S_IMODE(key.stat().st_mode) & 0o077:
+        raise ValueError(f"TLS private key is accessible to other users: {key}")
+    cert_public = subprocess.check_output(["openssl", "x509", "-in", cert, "-pubkey", "-noout"])
+    key_public = subprocess.check_output(["openssl", "pkey", "-in", key, "-passin", "pass:", "-pubout"])
+    if cert_public != key_public:
+        raise ValueError(f"Certificate and key do not match: {cert}")
+
+
+def create_pair(state, name):
+    prefix = state / name
+    if not prefix.exists():
+        work = Path(tempfile.mkdtemp(dir=state, prefix=f".{name}-"))
+        try:
+            subprocess.run([
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "825",
+                "-subj", "/CN=umi", "-addext", "subjectAltName=DNS:umi,IP:172.16.42.1",
+                "-addext", "basicConstraints=critical,CA:FALSE",
+                "-addext", "keyUsage=critical,digitalSignature,keyEncipherment",
+                "-addext", "extendedKeyUsage=serverAuth", "-out", work / "cert.pem", "-keyout", work / "key.pem",
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            (work / "cert.pem").chmod(0o644)
+            (work / "key.pem").chmod(0o600)
+            work.rename(prefix)
+        finally:
+            if work.exists():
+                shutil.rmtree(work)
+    pair = prefix / "cert.pem", prefix / "key.pem"
+    if prefix.is_symlink() or not all(regular(path) for path in pair):
+        raise ValueError(f"Invalid saved TLS identity: {prefix}")
+    check_pair(*pair)
+    return pair
+
+
+def install(config, state):
+    if not config.is_dir() or config.is_symlink() or not state.is_dir() or state.is_symlink():
+        raise ValueError("Missing or invalid TLS configuration/state directory")
+    certs, keys = config / "ssl.crt", config / "ssl.key"
+    for directory, mode in ((certs, 0o755), (keys, 0o700)):
+        directory.mkdir(mode=mode, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError(f"Invalid TLS directory: {directory}")
+    # fnOS calls the WebDAV server identity 'ca'. It is a leaf certificate
+    # and is never added to the device's trust store.
+    for name in ("ca", "server"):
+        cert, key = certs / f"{name}.crt", keys / f"{name}.key"
+        installed = tuple(regular(path) for path in (cert, key))
+        if all(installed):
+            check_pair(cert, key)
+            continue
+        if any(installed) and not (state / name).is_dir():
+            raise ValueError(f"Incomplete existing TLS identity: {name}")
+        saved = create_pair(state, name)
+        for target, source, exists in zip((cert, key), saved, installed):
+            if exists and target.read_bytes() != source.read_bytes():
+                raise ValueError(f"Refusing to replace existing TLS identity: {target}")
+        for target, source, exists in zip((cert, key), saved, installed):
+            if not exists:
+                os.link(source, target)
+        check_pair(cert, key)
+
+
+if __name__ == "__main__":
+    install(Path("/usr/trim/etc"), Path("/var/lib/umi-share-tls"))
