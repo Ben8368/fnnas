@@ -113,7 +113,27 @@ fi
 if [[ -n ${UMI_BLUEZ_DEB:-} ]]; then
     native_packages+=(--bluez-deb "$(realpath -e -- "$UMI_BLUEZ_DEB")")
 fi
+media_venus_sha=
+if [[ -n ${UMI_MEDIASRV_FFMPEG_ARCHIVE:-} ]]; then
+    media_venus_archive=$(realpath -e -- "$UMI_MEDIASRV_FFMPEG_ARCHIVE")
+    [[ -f $media_venus_archive ]] || { echo 'UMI_MEDIASRV_FFMPEG_ARCHIVE must be a file.' >&2; exit 2; }
+    media_dir=$staged/usr/local/lib/umi-media-venus
+    install -d -m755 "$media_dir"
+    media_build_log=$scratch/mediasrv-venus-build.log
+    bash "$scripts/../userspace/ffmpeg/build-mediasrv-venus.sh" \
+        "$media_venus_archive" "$media_dir/mediasrv-venus.so" | tee "$media_build_log"
+    chmod 755 "$media_dir/mediasrv-venus.so"
+    media_venus_sha=$(sha256sum "$media_dir/mediasrv-venus.so" | cut -d' ' -f1)
+    install -d -m755 "$staged/etc/systemd/system/mediasrv.service.d"
+    printf '[Service]\nEnvironment=LD_PRELOAD=/usr/local/lib/umi-media-venus/mediasrv-venus.so\n' \
+        > "$staged/etc/systemd/system/mediasrv.service.d/90-umi-venus-h264.conf"
+    chmod 644 "$staged/etc/systemd/system/mediasrv.service.d/90-umi-venus-h264.conf"
+fi
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$report" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
+if [[ -n $media_venus_sha ]]; then
+    install -d -m755 "$staged/etc/umi-build"
+    printf '{\n  "artifact": "mediasrv-venus.so",\n  "sha256": "%s",\n  "source_archive_sha256": "d77341a08192916d4e7a3c5ba2481097b42747be8d61a03d897a537e4973702a",\n  "ffmpeg_revision": "9047fa1b084f76b1b4d065af2d743df1b40dfb56",\n  "runtime": "mediasrv.service LD_PRELOAD (ABI-gated by compatibility library)"\n}\n' "$media_venus_sha" > "$staged/etc/umi-build/mediasrv-venus.json"
+fi
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"
     install -m644 "$kernel/$package_record" "$staged/etc/umi-build/$provenance"
@@ -152,6 +172,10 @@ install -m644 "$scripts/collect-boot-evidence.sh" "$result/collect-boot-evidence
 cp -- "$staged/etc/umi-build/"*.json "$result/"
 mv -- "$report" "$result/base-audit"
 checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
+if [[ -n $media_venus_sha ]]; then
+    cp -- "$media_build_log" "$result/mediasrv-venus-build.log"
+    checksum_files+=(mediasrv-venus-build.log mediasrv-venus.json)
+fi
 if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(stock-dtbo.txt); fi
 (cd "$result"; sha256sum "${checksum_files[@]}" > SHA256SUMS)
 mv -Tn -- "$result" "$output"
