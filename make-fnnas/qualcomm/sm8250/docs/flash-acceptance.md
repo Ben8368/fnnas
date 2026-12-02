@@ -54,7 +54,7 @@ PowerShell 可逐步执行相同命令（用 `$serial` 保存序列号）；每�
 
 `hci0` 和 `QCA setup on UART is completed` 只能确认传输和固件加载。用 `sudo btmgmt --index 0 config` 检查控制器状态。若仅缺 `public-address`，先从该台设备的原厂系统或可信备份核对其公用蓝牙地址。蓝牙与 Wi-Fi 的地址需分别核对。
 
-原生 Umi 镜像提供 `umi-bluetooth-address@.service`。镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。在设备上将核实的公用地址写成单行 ASCII 文本，再执行下列命令。输入文件应放在私有目录中。导入会以 `0600` 创建 `/etc/umi-bluetooth-address`，已有不同地址时会保留原文件并报错。后续启动由内部 QCA6390 的 udev 事件触发服务。
+原生 Umi 镜像提供 `umi-bluetooth-address@.service`。镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。在设备上将核实的公用地址写成单行 ASCII 文本，再执行下列命令。输入文件应放在私有目录中。导入会以 `0600` 创建 `/etc/umi-bluetooth-address`，已有不同地址时会保留原文件并报错。后续启动由内部 QCA6390 的 udev 事件触发服务。 地址文件只在已安装的设备上配置。通用镜像组装和成品校验都会检查该文件是否存在。自动读取出厂地址的来源待真机验证。
 
 ```bash
 sudo /usr/local/libexec/umi-bluetooth-address --import-address /root/verified-umi-bt-address.txt
