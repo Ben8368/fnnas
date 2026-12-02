@@ -1,36 +1,80 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Supply an operator-provisioned public Bluetooth address to Umi's QCA6390."""
+import argparse
 import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import sys
+import tempfile
 import time
 
 
-BOARD = Path("/sys/firmware/devicetree/base/compatible")
+BOARD = Path("/sys/firmware/devicetree/base")
 CONTROLLERS = Path("/sys/class/bluetooth")
 ADDRESS = Path("/etc/umi-bluetooth-address")
 BTMGMT = "/usr/bin/btmgmt"
+
+
+def is_umi(board):
+    compatible = board / "compatible"
+    if compatible.is_file() and b"xiaomi,umi" in compatible.read_bytes().split(b"\0"):
+        return True
+    # A stock DTBO can replace the root node's compatible property.
+    model = board / "model"
+    return model.is_file() and model.read_bytes().rstrip(b"\0") == b"Qualcomm Technologies, Inc. xiaomi umi"
 
 
 def compatible(path, value):
     return path.is_file() and value in path.read_bytes().split(b"\0")
 
 
-def read_address(path):
-    address = path.read_text(encoding="ascii").strip().upper()
+def read_address(path, *, installed=False):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("Expected a regular Bluetooth address file")
+        if installed and (metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600):
+            raise ValueError("Installed address file must be root-owned with mode 0600")
+        contents = stream.read(65)
+    if len(contents) > 64:
+        raise ValueError("Bluetooth address file is too large")
+    address = contents.decode("ascii").strip().upper()
     if (not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address)
             or address == "00:00:00:00:00:00" or int(address[:2], 16) & 3):
         raise ValueError("Expected a nonzero, globally assigned public Bluetooth address")
     return address
 
 
+def import_address(source, destination):
+    address = read_address(source)
+    # Publish a complete mode-0600 file without replacing any existing identity.
+    fd, name = tempfile.mkstemp(prefix=".umi-bluetooth-address-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            stream.write(address + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(name, destination)
+        except FileExistsError:
+            if read_address(destination, installed=True) != address:
+                raise ValueError("Refusing to replace the existing Bluetooth address")
+        print("Verified address file is ready for Umi Bluetooth provisioning")
+    finally:
+        os.unlink(name)
+
+
 def mgmt(index, *command):
-    reply = subprocess.run([BTMGMT, "--index", index, *command], check=False,
-                           capture_output=True, text=True, timeout=3,
-                           env={**os.environ, "LC_ALL": "C"})
+    try:
+        reply = subprocess.run([BTMGMT, "--index", index, *command], check=False,
+                               capture_output=True, text=True, timeout=2,
+                               env={**os.environ, "LC_ALL": "C"})
+    except subprocess.TimeoutExpired:
+        return ""
     return reply.stdout if reply.returncode == 0 else ""
 
 
@@ -38,8 +82,12 @@ def provision(index, address):
     # The udev add event can arrive before the kernel exposes MGMT options.
     for _ in range(12):
         info = mgmt(index, "info")
-        if re.search(r"^\s*addr [0-9A-Fa-f:]{17}\b", info, re.MULTILINE):
-            print("Controller already configured")
+        configured = re.search(r"^\s*addr ((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})\b",
+                               info, re.MULTILINE)
+        if configured and configured[1] != "00:00:00:00:00:00":
+            if configured[1].upper() != address:
+                raise ValueError("Controller already reports a different address; left intact")
+            print("Controller already reports the provisioned public address")
             return
         config = mgmt(index, "config")
         missing = re.search(r"^\s*missing options: ([^\r\n]*)", config, re.MULTILINE)
@@ -51,9 +99,8 @@ def provision(index, address):
     else:
         raise ValueError("Controller did not expose its configuration options")
 
-    if not mgmt(index, "public-addr", address):
-        raise ValueError("BlueZ could not request the public address")
-    # The kernel programs the controller asynchronously after MGMT replies.
+    mgmt(index, "public-addr", address)
+    # A missing reply does not prove failure. Consult the controller before reporting a result.
     for _ in range(12):
         if re.search(rf"^\s*addr {re.escape(address)}\b", mgmt(index, "info"),
                      re.MULTILINE | re.IGNORECASE):
@@ -67,20 +114,28 @@ def main(controller):
     if not re.fullmatch(r"hci[0-9]+", controller):
         raise ValueError("Expected an hci controller name")
     device = (CONTROLLERS / controller).resolve(strict=True)
-    if not compatible(BOARD, b"xiaomi,umi") or not any(
+    if not any(
         compatible(parent / "of_node/compatible", b"qcom,qca6390-bt") for parent in device.parents
     ):
         raise ValueError("Controller is not the Umi QCA6390 UART device")
-    provision(controller[3:], read_address(ADDRESS))
+    provision(controller[3:], read_address(ADDRESS, installed=True))
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("controller", nargs="?", help="configure an internal hci controller")
+    actions.add_argument("--import-address", type=Path, metavar="FILE",
+                         help="import a verified same-device public address in text format")
+    args = parser.parse_args()
     try:
-        if len(sys.argv) != 2:
-            raise ValueError("Expected one hci controller name")
-        main(sys.argv[1])
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        # A timeout exception can contain the command line, including the address.
-        print(f"Umi Bluetooth: {type(exc).__name__}" if isinstance(exc, subprocess.TimeoutExpired)
-              else f"Umi Bluetooth: {exc}", file=sys.stderr)
-        sys.exit(1)
+        if os.geteuid() != 0 or not is_umi(BOARD):
+            raise ValueError("Run as root on a Xiaomi Umi")
+        if args.import_address is not None:
+            import_address(args.import_address, ADDRESS)
+        else:
+            main(args.controller)
+    except UnicodeError:
+        sys.exit("Umi Bluetooth: expected an ASCII public address")
+    except (OSError, ValueError) as exc:
+        sys.exit(f"Umi Bluetooth: {exc}")

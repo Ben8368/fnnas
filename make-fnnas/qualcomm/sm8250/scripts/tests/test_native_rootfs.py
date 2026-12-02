@@ -2,9 +2,11 @@
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tarfile
+import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +16,8 @@ sys.path.insert(0, str(scripts))
 spec = importlib.util.spec_from_file_location("native_rootfs", scripts / "native-rootfs.py")
 native = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(native)
+overlay = scripts.parents[2] / "fnnas-files/different-files/xiaomi-umi/rootfs"
+reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module-loads"))
 
 
 class NativeRootfsTests(unittest.TestCase):
@@ -40,7 +44,6 @@ class NativeRootfsTests(unittest.TestCase):
                          "usr/lib/modules/old",
                          "usr/trim", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
                 (root / name).mkdir(parents=True)
-            overlay = scripts.parents[2] / "fnnas-files/different-files/xiaomi-umi/rootfs"
             for name in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -109,6 +112,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertFalse(list((root / "usr/lib/modules").iterdir()))
             self.assertFalse(list((root / "boot").iterdir()))
             self.assertEqual((root / "etc/systemd/system/resize-rootfs.service").readlink(), Path("/dev/null"))
+            self.assertIn("ConditionPathExists=!/etc/umi-build/rootfs-policy.json",
+                          (root / native.DONOR_RESIZE_GUARD).read_text().splitlines())
             self.assertEqual((root / "etc/systemd/system/multi-user.target.wants/umi-usb-acm.service").readlink(),
                              Path("/usr/lib/systemd/system/umi-usb-acm.service"))
             self.assertEqual((root / native.NATIVE_WANTS / native.ROOT_GROW_UNIT).readlink(),
@@ -143,6 +148,28 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual(pstore_link.readlink(), Path("/lib/systemd/system/systemd-pstore.service"))
             self.assertEqual((root / "etc/initramfs-tools/update-initramfs.conf").read_text(), "update_initramfs=no\n")
             self.assertTrue((root / "usr/lib/firmware/qcom/sm8250/a650_zap.mbn").is_file())
+
+    @unittest.skipUnless(os.geteuid() == 0, "module policy checks root-owned files")
+    def test_post_ota_reconciliation_preserves_unknown_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / "etc/modules"
+            rockchip = root / "etc/modules-load.d/trim-rk_vcodec.conf"
+            rockchip.parent.mkdir(parents=True)
+            modules.write_bytes(b"# vendor\nmsr\n")
+            rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\nnew_driver\n")
+            with self.assertRaisesRegex(ValueError, "requests changed"):
+                reconcile["plan"](root, native.DONOR_MODULE_REQUESTS)
+            self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
+            rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\n")
+            changes = reconcile["plan"](root, native.DONOR_MODULE_REQUESTS)
+            self.assertEqual(set(changes), {modules, rockchip})
+            self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
+            for path, change in changes.items():
+                reconcile["replace"](path, *change)
+            self.assertEqual(modules.read_bytes(), b"# vendor\n# Umi: msr\n")
+            self.assertEqual(rockchip.read_bytes(), b"# Umi: rga3\n# Umi: rknpu\n# Umi: rk_vcodec\n")
+            self.assertEqual(reconcile["plan"](root, native.DONOR_MODULE_REQUESTS), {})
 
     def test_qca6390_firmware_must_be_complete_and_cannot_include_other_chips(self):
         for paths, error in (

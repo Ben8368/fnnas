@@ -54,9 +54,24 @@ PowerShell 可逐步执行相同命令（用 `$serial` 保存序列号）；每�
 
 `hci0` 和 `QCA setup on UART is completed` 只能确认传输和固件加载。用 `sudo btmgmt --index 0 config` 检查控制器状态。若仅缺 `public-address`，先从该台设备的原厂系统或可信备份核对其公用蓝牙地址。蓝牙与 Wi-Fi 的地址需分别核对。
 
-原生 Umi 镜像提供 `umi-bluetooth-address@.service`。镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。将核实的单行地址保存到 root 所有、模式为 `0600` 的 `/etc/umi-bluetooth-address`。下次启动时内部 QCA6390 的 udev 事件会触发服务。要在当前启动中配置，重载 systemd 后运行 `sudo systemctl start umi-bluetooth-address@hci0.service`，实际索引以本机为准。
+原生 Umi 镜像提供 `umi-bluetooth-address@.service`。镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。在设备上将核实的公用地址写成单行 ASCII 文本，再执行下列命令。输入文件应放在私有目录中。导入会以 `0600` 创建 `/etc/umi-bluetooth-address`，已有不同地址时会保留原文件并报错。后续启动由内部 QCA6390 的 udev 事件触发服务。
 
-分别检查 `btmgmt info` 回读地址和 `bluetoothctl show` 的控制器状态，再实际扫描、配对、连接测试设备并重启复测。2026-12-01 的真机 `6.18.66-csot90-sm8250` 已确认 BlueZ 运行且控制器仅缺公用地址，仍待核实这台设备的出厂地址。
+```bash
+sudo /usr/local/libexec/umi-bluetooth-address --import-address /root/verified-umi-bt-address.txt
+sudo systemctl start umi-bluetooth-address@hci0.service
+```
+
+示例中的 `hci0` 应替换为本机内部控制器的索引。可从原厂 Android 的设备信息或同一台设备的可信备份取得地址。如果备份格式为二进制，先用相应来源确认解码方式，再提供文本。
+
+分别检查 `btmgmt info` 回读地址和 `bluetoothctl show` 的控制器状态，再实际扫描、配对、连接测试设备并重启复测。2026-12-01 的真机 `6.18.66-csot90-sm8250` 已确认 BlueZ 运行且控制器仅缺公用地址。2026-12-02 的 OTA 重启日志显示 `ConditionPathExists=/etc/umi-bluetooth-address` 未满足。该设备的出厂地址和实际配对仍待确认。
+
+### 原生 fnOS OTA 后检查
+
+2026-12-02 的测试机由 fnOS 1.1.31 升到 1.2.1202。官方内核包 `6.18.18.c1276-trim` 安装完成后，实际启动版本仍是 `6.18.66-csot90-sm8250`。后续验收需同时核对 dpkg、`uname -r`、启动分区回读和运行内核的模块清单。
+
+厂商升级会重建扩容服务并恢复部分模块请求。原生 Umi 的 `resize-rootfs.service.d/90-umi-layout.conf` 在存在 Umi 布局标记时跳过厂商扩容单元。已有安装机可运行 `sudo /usr/local/libexec/umi-reconcile-module-loads` 查看镜像策略涉及的文件是否发生变化，再用 `sudo /usr/local/libexec/umi-reconcile-module-loads --apply` 修复已知的模块请求。遇到整份列表与原策略不符时先检查差异。
+
+Docker 在升级前一次启动成功，随后管理器记录 `No data root, stop docker service`。升级后 Web 界面也显示存储路径未设置。在 Docker 概览选用现有的「存储空间 1」后，2026-12-02 11:37:36 串口记录 `Started docker.service`，Web 网络页列出 `none`、`host`、`bridge`。如配置卷后仍失败，用 `sudo bash collect-boot-evidence.sh 0` 收集 `ExecStartPre`、退出状态和对应 journal。
 
 ### 原生 ARM64 网页下载权限
 
