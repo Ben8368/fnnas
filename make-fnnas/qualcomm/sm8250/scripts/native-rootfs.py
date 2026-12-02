@@ -70,6 +70,7 @@ DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-up
                "etc/initramfs/post-update.d/zz-update-uinitrd")
 STAGING_MODES = {"/": 0o755, "/etc": 0o755, "/usr": 0o755, "/root": 0o700}
 
+BLUETOOTH_ADDRESS_FILE = "etc/umi-bluetooth-address"
 BLUEZ_VERSION = "5.66-1+deb12u2"
 BLUEZ_DEB = f"bluez_{BLUEZ_VERSION}_arm64.deb"
 BLUEZ_SHA256 = "e99de09d48321f36f87d9e0017c57b57c6e38203b17b28640094a18c1d98905d"
@@ -367,6 +368,9 @@ def install_bluez(root, archive):
 
 
 def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, bluez_deb=None):
+    address = inside(root, BLUETOOTH_ADDRESS_FILE)
+    if address.is_symlink() or address.exists():
+        raise ValueError("Device-specific Bluetooth address file is present in the staging image")
     layout = json.loads((report / "partitions.json").read_text())
     info = json.loads((report / "image-info.json").read_text())
     part = next(part for part in layout["partitions"] if part["number"] == info["root_partition"])
@@ -492,6 +496,9 @@ def verify(image, kernel, uuid):
             with mounted(guest, part):
                 if guest.btrfs_subvolume_get_default("/") != 5 or guest.btrfs_subvolume_list("/"):
                     raise ValueError("Unexpected target Btrfs subvolume layout")
+                address = f"/{BLUETOOTH_ADDRESS_FILE}"
+                if guest.is_symlink(address) or guest.exists(address):
+                    raise ValueError("Device-specific Bluetooth address file is present in the output image")
                 policy = json.loads(guest.cat("/etc/umi-build/rootfs-policy.json"))
                 if policy.get("root_uuid") != uuid:
                     raise ValueError("RootFS policy UUID does not match the image")

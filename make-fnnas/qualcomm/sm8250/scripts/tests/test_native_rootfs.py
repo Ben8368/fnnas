@@ -21,6 +21,20 @@ reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_prepare_rejects_device_bluetooth_address_file_or_dangling_link(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            address = root / native.BLUETOOTH_ADDRESS_FILE
+            address.parent.mkdir()
+            address.touch(mode=0o600)
+            for link in (False, True):
+                with self.subTest(link=link):
+                    if link:
+                        address.unlink()
+                        address.symlink_to("missing")
+                    with self.assertRaisesRegex(ValueError, "Bluetooth address file.*staging image"):
+                        native.prepare(root, root, None, "", "")
+
     def test_bluez_archive_digest_fails_before_staging_or_running_package(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
