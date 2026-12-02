@@ -24,6 +24,7 @@ FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntm
 UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
 USB_ACM_UNIT = "umi-usb-acm.service"
 ROOT_GROW_UNIT = "umi-grow-rootfs.service"
+DONOR_RESIZE_GUARD = "etc/systemd/system/resize-rootfs.service.d/90-umi-layout.conf"
 NATIVE_WANTS = "etc/systemd/system/multi-user.target.wants"
 USB_GETTY_MASK = "etc/systemd/system/serial-getty@ttyGS0.service"
 DONOR_GETTY = "serial-getty@ttyAMA0.service"
@@ -51,6 +52,8 @@ CONSOLE_FILES = {
     "etc/systemd/pstore.conf.d/90-umi-boot-log.conf": 0o644,
 }
 NATIVE_SUPPORT_FILES = {
+    DONOR_RESIZE_GUARD: 0o644,
+    "usr/local/libexec/umi-reconcile-module-loads": 0o755,
     f"usr/lib/systemd/system/{ROOT_GROW_UNIT}": 0o644,
     "usr/local/libexec/umi-grow-rootfs": 0o755,
     "etc/udev/rules.d/85-umi-bluetooth-address.rules": 0o644,
@@ -472,7 +475,7 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
               "raid_glibc": {"deb": RAID_GLIBC_DEB, "sha256": RAID_GLIBC_DEB_SHA256,
                              "source": f"https://sources.debian.org/src/glibc/{RAID_GLIBC_VERSION}/"},
               "bluez": bluez,
-              "ota": "vendor OTA unverified; do not run upgrades on Umi"}
+              "ota": "native OTA kernel activation is unverified; review the Umi OTA acceptance record"}
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
 
@@ -528,6 +531,9 @@ def verify(image, kernel, uuid):
                 for unit in (*UPDATE_MASKS, DONOR_GETTY):
                     if guest.readlink(f"/etc/systemd/system/{unit}") != "/dev/null":
                         raise ValueError(f"Update mask lost: {unit}")
+                if "ConditionPathExists=!/etc/umi-build/rootfs-policy.json" not in guest.cat(
+                        f"/{DONOR_RESIZE_GUARD}").splitlines():
+                    raise ValueError("Umi resize policy is missing its native layout guard")
                 for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT):
                     if guest.readlink(f"/{NATIVE_WANTS}/{unit}") != f"/usr/lib/systemd/system/{unit}":
                         raise ValueError(f"Umi service is not enabled: {unit}")
@@ -558,8 +564,9 @@ def verify(image, kernel, uuid):
                             or guest.checksum("sha256", path) != sha256):
                         raise ValueError(f"RAID456 compatibility runtime mismatch: {name}")
                 for name, mode in (CONSOLE_FILES | NATIVE_SUPPORT_FILES).items():
-                    if not guest.is_file(f"/{name}") or (guest.statns(f"/{name}")["st_mode"] & 0o7777) != mode:
-                        raise ValueError(f"Umi console file missing or wrong mode: {name}")
+                    if (guest.is_symlink(f"/{name}") or not guest.is_file(f"/{name}")
+                            or (guest.statns(f"/{name}")["st_mode"] & 0o7777) != mode):
+                        raise ValueError(f"Umi overlay file missing or wrong mode: {name}")
                 policy = json.loads(guest.cat("/etc/umi-build/rootfs-policy.json"))
                 if policy.get("root_uuid") != uuid:
                     raise ValueError("RootFS policy UUID does not match the image")

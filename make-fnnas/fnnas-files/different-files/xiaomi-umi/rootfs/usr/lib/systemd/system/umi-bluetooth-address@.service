@@ -7,4 +7,4 @@ ConditionFileIsExecutable=/usr/bin/btmgmt
 [Service]
 Type=oneshot
 ExecStart=/usr/local/libexec/umi-bluetooth-address %I
-TimeoutStartSec=30s
+TimeoutStartSec=90s

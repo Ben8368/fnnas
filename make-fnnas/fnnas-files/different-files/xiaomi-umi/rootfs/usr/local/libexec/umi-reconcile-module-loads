@@ -1,0 +1,95 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Check or reapply the native Umi image's module-load policy after fnOS OTA."""
+import argparse
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+
+
+POLICY = Path("/etc/umi-build/rootfs-policy.json")
+BOARD = Path("/sys/firmware/devicetree/base")
+
+
+def is_umi(board):
+    compatible = board / "compatible"
+    if compatible.is_file() and b"xiaomi,umi" in compatible.read_bytes().split(b"\0"):
+        return True
+    # A stock DTBO can replace the root node's compatible property.
+    model = board / "model"
+    return model.is_file() and model.read_bytes().rstrip(b"\0") == b"Qualcomm Technologies, Inc. xiaomi umi"
+
+
+def plan(root, requests):
+    if not isinstance(requests, dict) or not requests:
+        raise ValueError("Missing the native Umi module-load policy")
+    changes = {}
+    for name, expected in requests.items():
+        if not isinstance(expected, (list, tuple)) or not all(isinstance(module, str) for module in expected):
+            raise ValueError(f"Invalid module-load policy: {name}")
+        relative = Path(name)
+        if not (relative == Path("etc/modules") or
+                (relative.parent == Path("etc/modules-load.d") and relative.suffix == ".conf")):
+            raise ValueError(f"Unexpected module-load policy path: {name}")
+        path = root / relative
+        if path.resolve() != path:
+            raise ValueError(f"Unexpected module-load symlink: {name}")
+        try:
+            metadata = path.stat()
+        except FileNotFoundError:
+            continue
+        mode = stat.S_IMODE(metadata.st_mode)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or mode & 0o7022:
+            raise ValueError(f"Expected a root-owned regular module-load file: {name}")
+        with path.open(encoding="utf-8", newline="") as stream:
+            lines = stream.readlines()
+        active = tuple(line.strip() for line in lines if line.strip() and not line.lstrip().startswith(("#", ";")))
+        if not active:
+            continue
+        if active != tuple(expected):
+            raise ValueError(f"Module-load requests changed: {name}")
+        text = "".join(f"# Umi: {line}" if line.strip() in expected else line for line in lines)
+        changes[path] = text, mode, metadata.st_gid
+    return changes
+
+
+def replace(path, text, mode, group):
+    fd, name = tempfile.mkstemp(prefix=".umi-modules-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            os.fchown(stream.fileno(), 0, group)
+            os.fchmod(stream.fileno(), mode)
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="reapply the recorded module-load policy")
+    args = parser.parse_args()
+    try:
+        if os.geteuid() != 0 or not is_umi(BOARD):
+            raise ValueError("Run as root on a Xiaomi Umi")
+        requests = json.loads(POLICY.read_text(encoding="utf-8"))["disabled_donor_module_requests"]
+        changes = plan(Path("/"), requests)
+        for path, updated in changes.items():
+            if args.apply:
+                replace(path, *updated)
+            print(f"{'Reconciled' if args.apply else 'Drift detected'}: {path}")
+        if not changes:
+            print("Recorded native Umi module-load policy is in place")
+        return int(bool(changes) and not args.apply)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"Umi module-load policy: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
