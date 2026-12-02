@@ -1,0 +1,167 @@
+Subject: [PATCH] avcodec/v4l2_m2m_enc: coalesce the first Venus H.264 header buffer
+
+Qualcomm Venus can deliver SPS/PPS in a separate capture buffer with the
+same timestamp as the first IDR. On SM8250, the buffer can remain separate
+when joined header mode is requested. Returning it as a video packet
+makes strict MPEG-TS HLS reject the duplicate DTS.
+
+For H.264 on Venus, buffer an initial SPS/PPS-only packet
+and prepend it to the following frame and later keyframes. Each HLS segment
+must be independently decodable. HLS sets the global-header
+flag, including for MPEG-TS output. Keep the frame's packet properties
+and return the capture buffers promptly.
+
+License: LGPL-2.1-or-later (same as the FFmpeg files patched here)
+
+--- a/libavcodec/v4l2_m2m.h
++++ b/libavcodec/v4l2_m2m.h
+@@ -75,6 +75,10 @@
+ 
+     int num_output_buffers;
+     int num_capture_buffers;
++
++    /* Holds an initial H.264 parameter-set-only packet from Venus. */
++    AVPacket *venus_header;
++    int venus_first_frame;
+ } V4L2m2mPriv;
+ 
+ /**
+--- a/libavcodec/v4l2_m2m_enc.c
++++ b/libavcodec/v4l2_m2m_enc.c
+@@ -30,6 +30,7 @@
+ #include "libavutil/pixfmt.h"
+ #include "libavutil/opt.h"
+ #include "codec_internal.h"
++#include "h264.h"
+ #include "profiles.h"
+ #include "v4l2_context.h"
+ #include "v4l2_m2m.h"
+@@ -284,9 +285,41 @@
+     return ff_v4l2_context_enqueue_frame(output, frame);
+ }
+ 
++/* Identify a standalone Annex B SPS/PPS buffer by its NAL types. */
++static int venus_h264_parameter_sets(const AVPacket *pkt)
++{
++    uint32_t state = UINT32_MAX;
++    int sps = 0, pps = 0;
++
++    if (pkt->size < 4 || pkt->data[0] || pkt->data[1] ||
++        (pkt->data[2] != 1 && (pkt->data[2] || pkt->data[3] != 1)))
++        return 0;
++
++    for (int i = 0; i < pkt->size; i++) {
++        state = (state << 8) | pkt->data[i];
++        if ((state & 0xffffff) != 1)
++            continue;
++        if (++i == pkt->size || (pkt->data[i] & 0x80))
++            return 0;
++        switch (pkt->data[i] & 0x1f) {
++        case H264_NAL_SPS:
++            sps = 1;
++            break;
++        case H264_NAL_PPS:
++            pps = 1;
++            break;
++        default:
++            return 0;
++        }
++        state = UINT32_MAX;
++    }
++    return sps && pps;
++}
++
+ static int v4l2_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
+ {
+-    V4L2m2mContext *s = ((V4L2m2mPriv*)avctx->priv_data)->context;
++    V4L2m2mPriv *priv = avctx->priv_data;
++    V4L2m2mContext *s = priv->context;
+     V4L2Context *const capture = &s->capture;
+     V4L2Context *const output = &s->output;
+     AVFrame *frame = s->frame;
+@@ -328,7 +361,51 @@
+     }
+ 
+ dequeue:
+-    return ff_v4l2_context_dequeue_packet(capture, avpkt);
++    ret = ff_v4l2_context_dequeue_packet(capture, avpkt);
++    if (!priv->venus_header)
++        return ret;
++
++    if (ret == AVERROR_EOF && priv->venus_first_frame && priv->venus_header->size)
++        return AVERROR_INVALIDDATA;
++    if (ret < 0)
++        return ret;
++
++    if (!priv->venus_header->size && venus_h264_parameter_sets(avpkt)) {
++        /* Copy the headers so the capture buffer can be queued again. */
++        ret = av_new_packet(priv->venus_header, avpkt->size);
++        if (ret < 0)
++            return ret;
++        memcpy(priv->venus_header->data, avpkt->data, avpkt->size);
++        av_packet_unref(avpkt);
++        goto dequeue;
++    }
++
++    if (!priv->venus_header->size) {
++        av_packet_free(&priv->venus_header);
++        return 0;
++    }
++
++    if (priv->venus_first_frame || (avpkt->flags & AV_PKT_FLAG_KEY)) {
++        AVPacket *header = priv->venus_header;
++        AVPacket packet = { 0 };
++
++        if (avpkt->size > INT_MAX - header->size)
++            return AVERROR(ERANGE);
++        ret = av_new_packet(&packet, header->size + avpkt->size);
++        if (ret < 0)
++            return ret;
++        memcpy(packet.data, header->data, header->size);
++        memcpy(packet.data + header->size, avpkt->data, avpkt->size);
++        ret = av_packet_copy_props(&packet, avpkt);
++        if (ret < 0) {
++            av_packet_unref(&packet);
++            return ret;
++        }
++        av_packet_unref(avpkt);
++        av_packet_move_ref(avpkt, &packet);
++        priv->venus_first_frame = 0;
++    }
++    return 0;
+ }
+ 
+ static av_cold int v4l2_encode_init(AVCodecContext *avctx)
+@@ -337,6 +414,7 @@
+     V4L2m2mContext *s;
+     V4L2m2mPriv *priv = avctx->priv_data;
+     enum AVPixelFormat pix_fmt_output;
++    struct v4l2_capability cap = { 0 };
+     uint32_t v4l2_fmt_output;
+     int ret;
+ 
+@@ -378,12 +456,23 @@
+         return AVERROR(EINVAL);
+     }
+ 
++    if (avctx->codec_id == AV_CODEC_ID_H264 &&
++        ioctl(s->fd, VIDIOC_QUERYCAP, &cap) == 0 &&
++        !strncmp((const char *)cap.driver, "qcom-venus", sizeof(cap.driver))) {
++        priv->venus_first_frame = 1;
++        priv->venus_header = av_packet_alloc();
++        if (!priv->venus_header)
++            return AVERROR(ENOMEM);
++    }
+     return v4l2_prepare_encoder(s);
+ }
+ 
+ static av_cold int v4l2_encode_close(AVCodecContext *avctx)
+ {
+-    return ff_v4l2_m2m_codec_end(avctx->priv_data);
++    V4L2m2mPriv *priv = avctx->priv_data;
++
++    av_packet_free(&priv->venus_header);
++    return ff_v4l2_m2m_codec_end(priv);
+ }
+ 
+ #define OFFSET(x) offsetof(V4L2m2mPriv, x)

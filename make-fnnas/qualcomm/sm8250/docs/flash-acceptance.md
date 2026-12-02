@@ -50,6 +50,18 @@ PowerShell 可逐步执行相同命令（用 `$serial` 保存序列号）；每�
 
 系统盘容量划分参见 [Umi 存储布局](umi-storage-layout.md)。在已切分的 64 GiB 布局上，原生镜像首次启动时自动将根 Btrfs 扩至现有分区边界。
 
+### 影视硬件转码与相册推理
+
+原生 fnOS 的影视服务会创建 OpenCL 图像。在已安装的 Umi 上运行 [check-media-opencl.sh](../scripts/check-media-opencl.sh)。脚本使用 `mediasrv` 正在使用的挂载命名空间和加速环境，验证 NV12 经 OpenCL 上传和下载后由 Qualcomm Venus 编码，再以带音轨的 HLS 输出验证封装。两种输出都须能解码回 16 帧。然后在飞牛影视中选定低于源分辨率的画质，确认实际影片持续播放，并查看 `/usr/trim/logs/mediasrv.log` 和同一时间的内核日志。
+
+2026-12-02 的 fnOS 1.2.1202 真机上，OpenCL 加载器最初没有可用平台，影视报告 `av_hwdevice_ctx_create` 失败。Debian Bookworm 的 PoCL 3.1 能创建设备，三平面的 `yuv420p` 测试也能编码。实际播放在 NV12 色度平面分配处报 `Failed to create image for plane 1: -59`。影视服务单独加载 PoCL 4.0 后，OpenCL 由 CPU 执行，NV12 经 Venus 硬编的裸流通过 16 帧回读。合成样片和原影片的严格 HLS 测试均在前两个包的 DTS 都为 0 时中止。原影片包跟踪确认第一个 35 字节的包只有 SPS/PPS，第二个包才是 IDR 首帧。允许 FFmpeg 命令行调整 DTS 后，原影片的短样本 HLS 可解码出 60 帧。
+
+网页端 480p 试播在播放约 6 秒后停止推进。原 HLS 的分片均由飞牛自带 FFmpeg 成功解码，检查同期缓存和 `trim_nginx` 访问记录则确认浏览器连续重取相邻两个 2 秒分片；网关的成功响应并未解决客户端边界停顿。对同一飞牛影视输出请求（848 × 848、NV12）将 H.264 编码回退到 ultrafast / zerolatency `libx264` 后，同一页面依次播放完两条短片并自动切到下一条，未再停在原来的分片边界。此窄回退保留其他输出尺寸的 Venus 编码。
+
+运行时兼容库仅在与飞牛自带 `libavcodec.so.62` 版本完全匹配时启用：合并 Venus 独立 SPS/PPS 包；对 High 10 H.264 输入回退到 FFmpeg native decoder（实测该输入由 Venus 收到 338 包而输出 0 帧，native decoder 成功）；仅对实际观察到的 848 × 848 NV12 H.264 影视输出回退到 ultrafast / zerolatency `libx264`。HLS 音视频分片的独立回读和网页短片播放已通过；跳转附近存在短暂缓冲，更长影片、片尾和进度拖动仍需验收。OpenCL 本身由 PoCL CPU 执行，不将 H.264 10-bit 软件解码与 Adreno 3D 加速混为一谈。实验跟踪钩子未纳入交付源代码。
+
+在相册发起人脸识别和智能识别后，分别查看 `ai_manager` 下 `com.trim.face_det/stdout.log` 和 `com.trim.txt2vec/stdout.log`。记录实际设备和执行后端。真机当前运行 CPU，日志包含 `CPUExecutionProvider`。内核包包含 `qcom_q6v5_pas` 和 `fastrpc` 模块，当前镜像缺少设备树指定的 CDSP 固件，现场也没有 FastRPC 设备节点。[postmarketOS 的 Elish 固件配方](https://gitlab.com/postmarketOS/pmaports/-/raw/master/device/testing/firmware-xiaomi-elish/APKBUILD)提供了含 `cdsp.mbn` 的候选归档，已按配方的 SHA-512 核验。该固件为专有二进制，仍需验证它在 Umi 上的 CDSP 启动、FastRPC，以及飞牛 QNN 运行时能否执行模型推理。
+
 ### 蓝牙控制器与出厂地址
 
 `hci0` 和 `QCA setup on UART is completed` 只能确认传输和固件加载。用 `sudo btmgmt --index 0 config` 检查控制器状态。若仅缺 `public-address`，先从该台设备的原厂系统或可信备份核对其公用蓝牙地址。蓝牙与 Wi-Fi 的地址需分别核对。
@@ -78,3 +90,9 @@ Docker 在升级前一次启动成功，随后管理器记录 `No data root, sto
 在网页上传独立测试文件，记录本机 SHA-256；用同一普通账号先通过 SSH 读回，再用网页下载并在电脑上单独校验。重启后再核对文件、存储卷 UUID 和下载字节。网页列表能看到文件、SSH 能读取文件，都不等同于网页下载成功。
 
 2026-12-01 的真机短时跟踪确认，厂商 ARM64 `multiple-downloads` 用旧 `faccessat` 传入 fnOS 权限查询选择器 `-0x5452` 和 `MAY_READ`，原内核在文件描述符解析阶段返回 `EBADF`。发布档位单独接入这个选择器，转发给 `faccessat2` 使用的同一 ACL 检查器，保留调用者权限、路径及组参数校验；不拦截其他 fd，不移植其他私有操作，也无需修改卷 ACL。在隔离的 ARM64 虚拟机上挂载测试用 Btrfs (`-o trimacl`)，以 root 运行 `scripts/tests/probe_umi_legacy_trim_access.py /run/volume`，验证允许、拒绝、非法参数、非特权用户不能代查与普通访问。该测试不能代替设备网页下载。
+
+
+后续原生 fnOS 镜像可在构建时设置 `UMI_MEDIASRV_FFMPEG_ARCHIVE`，将同一兼容库及
+仅作用于 `mediasrv.service` 的 systemd drop-in 持久化进镜像。镜像内构建清单记录
+兼容库 SHA-256；镜像外 `SHA256SUMS` 覆盖构建日志。当前设备上的临时 `/run` 配置
+不会被自动采集或持久化，且长片、进度拖动及完整 360p 验收仍未完成。
