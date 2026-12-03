@@ -131,33 +131,9 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 
 ## 四、目录结构与构建链
 
-```text
-fnnas/
-├── .github/actions/prepare-fnos-base/action.yml
-├── .github/workflows/{build-fnos.yml,build-kernel.yml,ci.yml}
-├── make-fnnas/
-│   ├── boards/xiaomi-umi.yml
-│   ├── fnnas-files/
-│   │   ├── platform-files/qualcomm/sm8250/
-│   │   └── different-files/xiaomi-umi/
-│   └── qualcomm/sm8250/
-│       ├── kernel/{config,patches/sm8250-6.18,dts,packaging}/
-│       ├── boot/abl-android-v2/{baseline,overlays,tools,tests}/
-│       ├── scripts/
-│       └── sources/fnos-arm64.lock
-├── renas
-├── rekernel
-├── refnos
-├── rekernel-umi
-├── docs/
-├── out/
-├── LICENSE
-├── NOTICE.md
-└── docs/qualcomm/sm8250/xiaomi-umi/README.md
-```
-
-[原生 fnOS 构建目录与审计说明](../../../../make-fnnas/qualcomm/sm8250/README.md)记录了底包来源、层级及组装边界。
 用 `./renas -b xiaomi-umi --help` 查看镜像操作，用 `./rekernel -b xiaomi-umi query` 查询可编译的 Linux 源码版本。
+
+[构建目录说明](../../../../make-fnnas/README.cn.md#qualcomm-sm8250) · [SM8250 构建实现](../../../../make-fnnas/qualcomm/sm8250/README.md) · [Umi 构建指南](./build.md)
 
 ---
 

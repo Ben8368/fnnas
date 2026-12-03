@@ -1,17 +1,11 @@
-# FnNAS 文档索引
+# FnNAS Fork 设备文档
 
-项目概览、平台列表和通用使用入口请从 [中文主文档](../README.cn.md) 或 [English README](../README.md) 开始。平台专属文档按芯片供应商和 SoC 归档。
+项目概览和通用说明见根目录的双语 README。构建目录见 `make-fnnas` 的 README。
 
-## 平台文档
+[中文主文档](../README.cn.md) · [English README](../README.md) · [构建目录说明](../make-fnnas/README.cn.md)
 
-| 平台 | 文档 | 说明 |
+| 平台 | 机型 | 文档 |
 |---|---|---|
-| Qualcomm SM8250 | [小米 10（UMI）机型文档](qualcomm/sm8250/xiaomi-umi/README.md) | 入门、运维、构建、验收与发布 |
+| Qualcomm SM8250 | 小米 10（UMI） | [机型文档](qualcomm/sm8250/xiaomi-umi/README.md) · [贡献指南](qualcomm/sm8250/xiaomi-umi/CONTRIBUTING.md) |
 
-## 项目通用文档
-
-| 文档 | 内容 |
-|---|---|
-| [贡献指南](qualcomm/sm8250/xiaomi-umi/CONTRIBUTING.md) | 当前已覆盖平台的开发、检查和提交约定 |
-| [NOTICE](../NOTICE.md) | 版权、源码出处与组件许可 |
-| [LICENSE](../LICENSE) | 项目许可证 |
+版权、源码出处和组件许可见 [NOTICE](../NOTICE.md) 和 [LICENSE](../LICENSE)。

@@ -5,8 +5,8 @@
 | 路径 | 职责 |
 | --- | --- |
 | [`sources/fnos-upstream.lock`](sources/fnos-upstream.lock) | 实际验证过的上游公开 fnOS ARM64 归档 |
-| [`boards/xiaomi-umi.yml`](../../boards/xiaomi-umi.yml) | Umi 目标板信息及待确认的 RootFS 文件系统 |
-| [`fnnas-files/`](docs/rootfs-overlays.md) | Qualcomm SM8250 和 Xiaomi Umi 的 RootFS 文件层 |
+| [`boards/xiaomi-umi.yml`](../../boards/xiaomi-umi.yml) | 显式选择的 `xiaomi-umi` 目标板及其引导与存储参数 |
+| [`fnnas-files/`](../../fnnas-files/) | Qualcomm SM8250 和 Xiaomi Umi 的 [RootFS 文件层与覆盖顺序](docs/rootfs-overlays.md) |
 | [`kernel/`](kernel/) | Linux 6.18.y 版本选择、Umi DTB 源码、ABL 补丁、CSOT 配置和 Debian 打包工具 |
 | [`boot/abl-android-v2/`](boot/abl-android-v2/) | ABL 基线、overlay、v2 打包工具、诊断和测试 |
 | [`scripts/`](scripts/) | 获取、审计、提取、覆盖、构建、组装和校验 |

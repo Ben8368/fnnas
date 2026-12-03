@@ -23,3 +23,9 @@
 ## scripts
 
 执行 `renas` 和 `remake` 时会自动安装当前服务器环境所需的依赖包。其他脚本文件用于辅助编译或制作 FnNAS 系统。
+
+## Qualcomm SM8250
+
+本 Fork 适配小米 10 原生 fnOS。镜像操作使用 `./renas -b xiaomi-umi`，Linux 6.18.y 内核构建使用 `./rekernel -b xiaomi-umi`。两个入口均显式选择 `xiaomi-umi`。板级定义记录目标设备的引导与存储参数。
+
+[板级定义](boards/xiaomi-umi.yml) · [SM8250 构建实现](qualcomm/sm8250/README.md) · [机型文档](../docs/qualcomm/sm8250/xiaomi-umi/README.md)
