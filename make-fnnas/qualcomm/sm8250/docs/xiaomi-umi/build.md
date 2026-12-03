@@ -1,6 +1,6 @@
 # FnNAS 构建指南 · 小米 10（Umi）
 
-本文适用于 `codex/qualcomm-sm8250` 上的 `xiaomi-umi`。命令均从仓库根目录执行。其他平台见 [FnNAS 本地化打包](../../../../README.cn.md#本地化打包)。
+本文适用于 `codex/qualcomm-sm8250` 上的 `xiaomi-umi`。命令均从仓库根目录执行。其他平台见 [FnNAS 本地化打包](../../../../../README.cn.md#本地化打包)。
 
 ## 本地构建、可选 CI
 
@@ -16,9 +16,9 @@
 
 推荐本地编译后用 `native-local-debug` 组装。也可使用 `Build Umi kernel` 的候选包，随后执行 `native-debug` 或 `native-acceptance`。构建和 CI 不写设备。
 
-当前真机记录已覆盖完整包刷写、WebUI 和存储；以 [`flash-acceptance.md`](../../../../make-fnnas/qualcomm/sm8250/docs/flash-acceptance.md) 与 [`umi-storage-layout.md`](../../../../make-fnnas/qualcomm/sm8250/docs/umi-storage-layout.md) 的实际范围为准。OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装后继续启动 Umi 内核，不外推为任意版本受支持。
+当前真机记录已覆盖完整包刷写、WebUI 和存储；以 [`flash-acceptance.md`](../flash-acceptance.md) 与 [`umi-storage-layout.md`](../umi-storage-layout.md) 的实际范围为准。OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装后继续启动 Umi 内核，不外推为任意版本受支持。
 
-完整输出包含 `boot.img`、`rootfs.img`、`dtbo.img`、`lineage-dtbo.json`、`SHA256SUMS` 和 `FLASH.md`。获得明确授权后，按随包文档执行 `dtbo → userdata → boot`，不要求 RAM 探针。保留 Android 时改用 [RAM 探针](./ram-probe.md)。
+完整输出包含 `boot.img`、`rootfs.img`、`dtbo.img`、`lineage-dtbo.json`、`SHA256SUMS` 和 `FLASH.md`。获得明确授权后，按随包文档执行 `dtbo → userdata → boot`，不要求 RAM 探针。保留 Android 时改用 [RAM 探针](ram-probe.md)。
 
 若使用 CI 清单：
 
@@ -134,12 +134,12 @@ python make-fnnas/qualcomm/sm8250/scripts/capture-usb-console.py umi-console.log
 .\make-fnnas\qualcomm\sm8250\scripts\open-usb-console.ps1
 ```
 
-完整说明见[日常运维](./operations.md)。外发日志前脱敏。
+完整说明见[日常运维](operations.md)。外发日志前脱敏。
 
 ## 历史 Debian
 
-独立 Debian/Armbian 适配已退役。外部历史成品见 [legacy-debian.md](./legacy-debian.md)。
+独立 Debian/Armbian 适配已退役。外部历史成品见 [legacy-debian.md](legacy-debian.md)。
 
 ## 发布
 
-内核验收与提升、标签、资产核对和公开流程见[发布与下载](./release.md)。
+内核验收与提升、标签、资产核对和公开流程见[发布与下载](release.md)。

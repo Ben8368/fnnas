@@ -48,7 +48,7 @@
 | rk3318 | [RX3318-Box](https://github.com/ophub/amlogic-s9xxx-armbian/pull/2129) | [fnnas](https://github.com/ophub/fnnas/releases/tag/kernel_fnnas) |
 | h618 | [OrangePi-Zero3](https://github.com/ophub/fnnas/issues/158), [H618-DevBoard(PCDN)](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3479), [Vontar-h618](https://github.com/ophub/fnnas/issues/525), [BT-100M](https://github.com/ophub/fnnas/issues/525), [BT-1000M](https://github.com/ophub/fnnas/issues/525), [PaiNet-P3](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3485), [PaiNet-P5](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3577), [X98H](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3434), [X98H-100MiB](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3717), [AI-Douhe](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3556), [CJDS](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3652), [YDZY-box](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3786) | [fnnas](https://github.com/ophub/fnnas/releases/tag/kernel_fnnas) |
 | h6 | [Vplus](https://github.com/ophub/amlogic-s9xxx-armbian/issues/1100), [Tanix-TX6](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3534), [TX6-H](https://github.com/ophub/amlogic-s9xxx-armbian/issues/3528), [T95-max](https://github.com/ophub/fnnas/issues/546), [TQC-A01](https://github.com/ophub/amlogic-s9xxx-armbian/pull/1638) | [fnnas](https://github.com/ophub/fnnas/releases/tag/kernel_fnnas) |
-| SM8250（高通，本 Fork 适配） | [小米 10（UMI）](./docs/qualcomm/sm8250/xiaomi-umi/README.md) | [Linux 6.18.y](make-fnnas/README.cn.md#qualcomm-sm8250) |
+| SM8250（高通，本 Fork 适配） | [小米 10（UMI）](make-fnnas/qualcomm/sm8250/docs/xiaomi-umi/README.md) | [Linux 6.18.y](make-fnnas/README.cn.md#qualcomm-sm8250) |
 
 > [!TIP]
 > 目前 [s905 系列的盒子](https://github.com/ophub/amlogic-s9xxx-armbian/issues/1173)仅支持从 `TF/SD/USB` 启动使用，其他型号的盒子均支持写入 `eMMC` 运行。更多信息请查阅 [✅支持的设备列表说明](make-fnnas/fnnas-files/common-files/etc/model_database.conf)。如需添加新设备，可参考说明文档 12.15 章节的方法[✳️添加新的支持设备](https://github.com/ophub/amlogic-s9xxx-armbian/blob/main/documents/README.cn.md#1215-如何添加新的支持设备)。
@@ -57,7 +57,7 @@
 
 选择与您的设备型号对应的 FnNAS 系统，不同设备的使用方法请参阅相应说明。
 
-小米 10 的配套镜像和安装方式见 [UMI 原生 fnOS 安装指南](./docs/qualcomm/sm8250/xiaomi-umi/getting-started.md)。
+小米 10 的配套镜像和安装方式见 [UMI 原生 fnOS 安装指南](make-fnnas/qualcomm/sm8250/docs/xiaomi-umi/getting-started.md)。
 
 - ### 安装 FnNAS 到 eMMC
 

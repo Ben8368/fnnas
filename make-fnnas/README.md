@@ -28,4 +28,4 @@ Dependency packages required for the current server environment are automaticall
 
 The fork supports native fnOS on the Xiaomi Mi 10. Select `xiaomi-umi` explicitly with `./renas -b xiaomi-umi` for image operations or `./rekernel -b xiaomi-umi` for Linux 6.18.y kernel builds. The board definition describes the target and its boot and storage settings.
 
-[Board definition](boards/xiaomi-umi.yml) · [SM8250 build implementation](qualcomm/sm8250/README.md) · [Device documentation](../docs/qualcomm/sm8250/xiaomi-umi/README.md)
+[Board definition](boards/xiaomi-umi.yml) · [SM8250 build implementation](qualcomm/sm8250/README.md) · [Device documentation](qualcomm/sm8250/docs/xiaomi-umi/README.md)

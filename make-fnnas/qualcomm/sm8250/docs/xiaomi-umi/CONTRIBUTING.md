@@ -1,6 +1,6 @@
 # 贡献指南
 
-先读 [FnNAS 主文档](../../../../README.cn.md)、[小米 10 适配](./README.md)、[构建指南](./build.md)和[许可与出处](../../../../NOTICE.md)。
+先读 [FnNAS 主文档](../../../../../README.cn.md)、[小米 10 适配](README.md)、[构建指南](build.md)和[许可与出处](../../../../../NOTICE.md)。
 
 ## 本地检查
 
@@ -26,7 +26,7 @@ FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v \
   -s make-fnnas/qualcomm/sm8250/scripts/tests
 ```
 
-涉及 Boot、内核或设备树时，记录 profile、Linux 版本、源码 SHA、包摘要和实际验证范围。保留 Android 的内核诊断按 [RAM 探针](./ram-probe.md)执行；完整原生镜像按[构建指南](./build.md)和随包 `FLASH.md` 验收。
+涉及 Boot、内核或设备树时，记录 profile、Linux 版本、源码 SHA、包摘要和实际验证范围。保留 Android 的内核诊断按 [RAM 探针](ram-probe.md)执行；完整原生镜像按[构建指南](build.md)和随包 `FLASH.md` 验收。
 
 ## 分支与 PR 拆分
 
@@ -56,4 +56,4 @@ PR 说明应列出目的、影响的构建档位、执行过的命令和结果�
 - `apply_display_port.py` 是独立构建工具，不能据此推断其生成内容或整份快照可以重许可。
 - 发布内核前核对对应源码、配置、逐文件 SPDX、版权归属和源码提供义务；底包、GPU 与无线固件按各自厂商条款处理。
 
-引用第三方代码或硬件资料时保留版权与许可证，并更新根目录 [NOTICE](../../../../NOTICE.md)。仓库许可证见 [LICENSE](../../../../LICENSE)。
+引用第三方代码或硬件资料时保留版权与许可证，并更新根目录 [NOTICE](../../../../../NOTICE.md)。仓库许可证见 [LICENSE](../../../../../LICENSE)。
