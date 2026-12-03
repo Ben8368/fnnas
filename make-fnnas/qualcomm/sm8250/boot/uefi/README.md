@@ -15,6 +15,7 @@ The referenced upstream Umi profile is paired with UniXNU and includes `UniXNUPk
 ```sh
 ./fetch-source.sh /tmp/uefi-umi-source
 python3 ./prepare-linux-profile.py /tmp/uefi-umi-source
+./build-linux-ram-experiment.sh /tmp/uefi-umi-source
 ```
 
 The generated profile is diagnostic-only. Its first intended device scope is a Fastboot-loaded Android Boot wrapper using the locked upstream `umi.toml` format; it enters UEFI, displays inherited GOP, reports the memory map, and returns through the existing recovery path. It must not write any device partition or alter the proven Android Boot v2 default path.
