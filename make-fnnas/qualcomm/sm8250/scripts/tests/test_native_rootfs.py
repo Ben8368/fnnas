@@ -119,6 +119,9 @@ class NativeRootfsTests(unittest.TestCase):
             with patch.object(native, "install_bluez", return_value={}), patch.object(native, "install_raid_glibc") as glibc:
                 native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
             glibc.assert_called_once_with(root, None)
+            ota_tool = root / native.OTA_TOOL
+            self.assertEqual(ota_tool.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(ota_tool.read_bytes(), (scripts / "umi-ota.py").read_bytes())
             self.assertEqual((root / "etc/fstab").read_text(), native.FSTAB.format(uuid=uuid))
             self.assertTrue((root / "usr/trim").is_dir())
             self.assertEqual(hook.stat().st_mode & 0o111, 0)

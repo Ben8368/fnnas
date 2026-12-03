@@ -67,3 +67,19 @@
 每次保留内核、fnOS 用户态和 OTA 的各自结果。内核记录源 SHA、Linux SHA、profile、内核包 SHA-256、模块字节和 vermagic、构建与审计日志。fnOS 用户态记录版本、启动、实际读写、普通用户允许和拒绝及已启用服务。OTA 记录原包摘要、事务阶段、前后 Boot/DTBO、重启、再次检查与恢复证据。CI 为可选构建来源，使用时记录 Run ID、Attempt 和实际结果。发布通过现有本机受控工具，标签指向精确源码 SHA，分发前核对逐文件 SPDX、来源和对应源码义务。[项目维护约定](../../../../AGENTS.md) · [发布流程](qualcomm-stage3.md)
 
 原讨论记录。[飞牛原生OTA方案](chatgpt-conversation://6b0eb3d2-c38c-83e8-a097-631f2488a75a) · [实现原生OTA](chatgpt-conversation://6b0e9b09-0538-83e8-a40e-2914774ee62a) · [Rootfs刷机方案比较](chatgpt-conversation://6b08e892-acac-83ea-ae6c-2aa514c39a9e)
+
+## 六、仓库内的复现工具
+
+原生镜像包含 `umi-ota`，并记录所用内核包的来源。已装设备可将 [脚本](../../../../make-fnnas/qualcomm/sm8250/scripts/umi-ota.py) 复制到临时路径，以 `/usr/bin/python3` 执行 `snapshot`。已有镜像缺少内核包记录时仍可采集和对比。签名预检需要从该镜像对应的构建记录核实内核来源。
+
+| 命令 | 检查内容 |
+| --- | --- |
+| `umi-ota snapshot --backup-boot /path/to/new-boot-old.img > before.json` | 从 Umi 单 Boot 和 DTBO 分区读取完整摘要。将 Boot 备份写入新文件并回读。记录根 UUID、GPT、运行中 Umi 模块的字节与 vermagic、固件、扩容策略和 dpkg 状态。 |
+| `python3 umi-ota.py inventory /path/to/vendor-ota` | 对原始更新清单、软件包和随包脚本做逐文件摘要。保留原始目录结构。 |
+| `python3 umi-ota.py timeline journal.log > timeline.json` | 从 `journalctl -o short-monotonic` 日志提取 `LiveUpdate`、包更新及前后脚本的时间、PID 和行号。2026-12-02 的原始日志中，`LiveUpdate` 报告成功后才进入 `preupdate`。完整调用参数和签名时机仍需另采。 |
+| `umi-ota snapshot > after.json` | 重启后再次采集同一设备。 |
+| `python3 umi-ota.py compare before.json after.json --source 1.1.31 --target 1.2.1202` | 要求发生重启并达到目标版本，Boot、DTBO、根、GPT 和 Umi 受保护文件一致，扩容防护生效且 dpkg 状态干净。单独列出官方包、`/boot`、固件目录、模块加载和内核 hook 的差异，供复核。 |
+
+正式兼容记录由维护者在完成数据卷、ACL 和恢复演练后签发。`preflight` 接受 `snapshot directory record signature public_key boot_backup --channel CHANNEL --target VERSION`。机外传回的 `boot_backup` 必须和 `before.json` 中的实际分区匹配。使用从可信渠道取得的维护者公钥，签名格式为 `openssl dgst -sha256 -sign PRIVATE_KEY -out RECORD.sig RECORD.json`。记录包含 `schema: 1`、`board: xiaomi-umi`、`status: supported`、`mode: retain-umi-kernel`、`source_version`、`target_version`、`channel`、`kernel`（与快照中的对象一致）、`dtbo_sha256`、`ota_files`（`inventory` 输出）和 `evidence_sha256`（验收材料摘要）。飞牛更新器仍负责验证厂商签名、安装和重启。`compare` 的通过范围限于它输出的检查项，存储读写、普通用户权限、回收站和恢复流程由实机验收单独记录。
+
+12 月 2 日第二轮将 OTA 后 Boot 分区的前 28,766,208 字节与刷入镜像对照，摘要一致。DTBO 与刷入前读取的摘要匹配，厂商 `resize-rootfs.service` 在 Umi 条件控制下跳过。该轮缺少升级前完整 Boot 分区摘要。原始 OTA 字节、非空数据卷恢复演练与受支持签名记录仍待补齐。[第二轮现场记录](../../../../out/umi-ota-followup-20261202/真机跟进.md)
