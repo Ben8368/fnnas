@@ -79,21 +79,47 @@ After authorized installation and stock DTBO preflight, check ADSP and ALSA
 card probe, low-volume left/right playback, separate microphone channels,
 and playback/capture after suspend. OTA is not qualified.
 
-## Integrated touch, audio and LTE candidate
+## Integrated touch, audio and LTE/NR candidate
 
 `csot-90-touch-audio-lte` combines ST FTS touch, internal audio and SDX55M
-IPv4 LTE on the CSOT 90 Hz native kernel. Build and assemble using the same
-local package flow and select this exact profile. The digest-pinned input
-archive must include the ADSP firmware and the stock SDX55M files under
+IPv4 cellular data on the CSOT 90 Hz native kernel. The modem firmware
+controls LTE/NR network selection; the host data call does not force a radio
+mode. For acceptance, `mi10-qmi nr-auto` can explicitly add NR to the current
+mode preference until the next power cycle, preserving the existing RAT bits.
+It does nothing if NR is already allowed and is never run automatically.
+Build and assemble using the same local package flow and select this exact
+profile. The digest-pinned input archive must include the ADSP firmware and the stock SDX55M files under
 `qcom/sdx55m/`. Place the stock `image/modem_pr` under
 `qcom/sdx55m/tftp/modem_pr/`. Kernel configuration keeps the base PCI entries
 for other devices. The modem server reads EFS from the same device's UFS
 partitions and stores replies under its private `/run` directory.
 
-Start `umi-modem-data.service` to test the LTE session. This starts the QRTR
-TFTP and Sahara services first. The LTE interface is `umiwwan0` and uses
+Start `umi-modem-data.service` to test packet data. This starts the QRTR
+TFTP and Sahara services first. The data interface is `umiwwan0` and uses
 IPv4 with fallback route metric 2500. A carrier-specific APN can be set as
 `UMI_MODEM_APN` in `/etc/umi-modem-data.conf`. The services are installed
-without boot enablement. Verify registration and traffic over LTE with a SIM,
-then verify Wi-Fi and USB NCM reachability and repeat after a cold reboot.
-Voice, SMS and 5G are outside the tested reference path.
+without boot enablement. `mi10-qmi network` reports the NAS registration,
+radio technologies, the modem's read-only NR mode preference, and any LTE and
+NR signal values supplied by the modem. `mi10-qmi info` also reports the mode
+preference. Save these outputs with kernel and modem service logs when
+checking 5G. “Allowed” is the modem's preference mask, not evidence of current
+NR coverage or registration.
+
+Hardware acceptance is still required. With a SIM and a subscribed plan, start
+the modem and inspect its initial network preference:
+
+```sh
+systemctl start umi-modem.service
+/usr/libexec/umi-modem/mi10-qmi info
+```
+
+If `nr5g_preference=not-allowed`, and the carrier plan/test permits NR mode
+selection, stop the data session, run
+`/usr/libexec/umi-modem/mi10-qmi nr-auto`, then start the data service again.
+Verify registration, an IPv4 address, default route and traffic. Repeat in
+confirmed NR coverage and record the preference, serving radio technology and
+NR signal fields; distinguish NSA (LTE anchor plus NR) from NR-only service
+using the carrier's device/network status. A missing NR signal field alone
+does not prove that NR is disabled. Check Wi-Fi and USB NCM reachability,
+repeat after a cold reboot, and verify whether `nr-auto` reverted. Voice and
+SMS remain outside this profile.
