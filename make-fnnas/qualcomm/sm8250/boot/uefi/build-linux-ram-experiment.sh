@@ -6,8 +6,8 @@ if [[ $# -ne 1 ]]; then
   echo "usage: $0 PINNED_UEFI_SOURCE_DIR" >&2
   exit 2
 fi
-if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
-  echo "The locked reference build is qualified only on macOS ARM64; refusing an unqualified build host." >&2
+if [[ $(uname -s) != Linux || ( $(uname -m) != x86_64 && $(uname -m) != aarch64 ) ]]; then
+  echo "The upstream UEFI builder recommends Linux x86_64/aarch64; refusing this unqualified host." >&2
   exit 1
 fi
 

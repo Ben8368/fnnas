@@ -13,14 +13,16 @@ The referenced upstream Umi profile is paired with UniXNU and includes `UniXNUPk
 `prepare-linux-profile.py` creates a separately named `umiLinux` profile in a disposable pinned source clone. It filters DarwinBoot/UniXNU entries from the generated DSC/FDF/APRIORI inputs, removes unused Apple-oriented diagnostic components, enables the existing Umi GOP/button and RAM payload paths, and adds a small EFI memory-map diagnostic app. The generator emits an input/output digest manifest and stops if a forbidden component reference remains. Example:
 
 ```sh
-./fetch-source.sh /tmp/uefi-umi-source
-python3 ./prepare-linux-profile.py /tmp/uefi-umi-source
-./build-linux-ram-experiment.sh /tmp/uefi-umi-source
+uefi_tools=make-fnnas/qualcomm/sm8250/boot/uefi
+"$uefi_tools/fetch-source.sh" /tmp/uefi-umi-source
+(cd /tmp/uefi-umi-source && ./setup_env.sh -p apt)
+python3 "$uefi_tools/prepare-linux-profile.py" /tmp/uefi-umi-source
+"$uefi_tools/build-linux-ram-experiment.sh" /tmp/uefi-umi-source
 ```
 
 The generated profile is diagnostic-only. Its first intended device scope is a Fastboot-loaded Android Boot wrapper using the locked upstream `umi.toml` format; it enters UEFI, displays inherited GOP, reports the memory map, and returns through the existing recovery path. It must not write any device partition or alter the proven Android Boot v2 default path.
 
-No firmware build is claimed here. The paired UniXNU build notes identify macOS ARM64 as the verified host; Linux builds are unqualified in that reference. This Linux-only profile must first build from a clean source clone and pass static FV inspection, then undergo Fastboot RAM boot and memory-map review on the target device.
+The upstream `Building.md` recommends Linux for this UEFI builder. The Linux-only Umi overlay is still experimental until it builds from a clean pinned clone and passes static FV inspection, Fastboot RAM boot, and on-device memory-map review.
 
 ## Acceptance gates
 
