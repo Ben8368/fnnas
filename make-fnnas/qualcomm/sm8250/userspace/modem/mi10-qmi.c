@@ -376,6 +376,61 @@ static void dec_serving(const uint8_t *b, int len, int one_line)
 		putchar('\n');
 }
 
+/* Enable NR only for this modem power cycle, preserving every current RAT bit. */
+static int cmd_nr_auto(void)
+{
+	struct svc nas;
+	uint8_t r[4096], req[32], value[2];
+	unsigned int l;
+	const uint8_t *v;
+	uint16_t pref;
+	size_t o;
+	int n;
+
+	if (find_service(SVC_NAS, &nas)) {
+		printf("nr5g_error=no NAS service\n");
+		return 1;
+	}
+	n = qmi_req(&nas, 0x0034, NULL, 0, r, sizeof(r));
+	if (n < 0) {
+		print_failure("nr5g_preference", n);
+		return 1;
+	}
+	v = tlv_get(r, n, 0x11, &l);
+	if (!v || l < 2) {
+		printf("nr5g_error=modem did not return a RAT preference\n");
+		return 1;
+	}
+	pref = v[0] | v[1] << 8;
+	if (pref & (1u << 6)) {
+		printf("nr5g=already_allowed; no change\n");
+		return 0;
+	}
+	pref |= 1u << 6;
+	value[0] = pref;
+	value[1] = pref >> 8;
+	o = put_tlv(req, 0, 0x11, value, sizeof(value));
+	/* QMI_NAS_CHANGE_DURATION_POWER_CYCLE: do not make a permanent change. */
+	o = put_tlv(req, o, 0x17, (uint8_t[]){ 0 }, 1);
+	n = qmi_req(&nas, 0x0033, req, o, r, sizeof(r));
+	if (n < 0) {
+		print_failure("nr5g_enable", n);
+		return 1;
+	}
+	n = qmi_req(&nas, 0x0034, NULL, 0, r, sizeof(r));
+	if (n < 0) {
+		print_failure("nr5g_verify", n);
+		return 1;
+	}
+	v = tlv_get(r, n, 0x11, &l);
+	if (!v || l < 2 || !(v[0] & (1u << 6))) {
+		printf("nr5g_error=modem did not retain NR in the current mode preference\n");
+		return 1;
+	}
+	printf("nr5g=enabled_until_power_cycle (mode-mask 0x%04x)\n", v[0] | v[1] << 8);
+	return 0;
+}
+
 /* NAS Get Signal Info: 0x14 LTE, 0x17 5G NR */
 static void dec_signal(const uint8_t *b, int len, int one_line)
 {
@@ -392,9 +447,33 @@ static void dec_signal(const uint8_t *b, int len, int one_line)
 			       (int8_t)v[0], (int8_t)v[1], rsrp, snr / 10.0);
 	}
 	v = tlv_get(b, len, 0x17, &l);
-	if (v && l >= 4 && !one_line)
-		printf("nr5g_signal=rsrp %d dBm, snr %.1f dB\n",
-		       (int16_t)(v[0] | v[1] << 8), (int16_t)(v[2] | v[3] << 8) / 10.0);
+	if (v && l >= 4) {
+		int rsrp = (int16_t)(v[0] | v[1] << 8);
+		int snr = (int16_t)(v[2] | v[3] << 8);
+
+		if (one_line)
+			printf(", NR RSRP %d dBm, NR SNR %.1f dB", rsrp, snr / 10.0);
+		else
+			printf("nr5g_signal=rsrp %d dBm, snr %.1f dB\n", rsrp, snr / 10.0);
+	}
+}
+
+/* NAS Get System Selection Preference: the 5G NR mode bit is bit 6. */
+static void dec_nr_preference(const uint8_t *b, int len, int one_line)
+{
+	unsigned int l;
+	const uint8_t *v = tlv_get(b, len, 0x11, &l);
+
+	printf("%snr5g_preference=", one_line ? ", " : "");
+	if (!v || l < 2) {
+		printf("unknown");
+	} else {
+		uint16_t pref = v[0] | v[1] << 8;
+
+		printf("%s (mode-mask 0x%04x)", pref & (1u << 6) ? "allowed" : "not-allowed", pref);
+	}
+	if (!one_line)
+		putchar('\n');
 }
 
 static void print_tlvs(const char *key, const uint8_t *b, int len)
@@ -452,6 +531,8 @@ static int cmd_info(void)
 		dec_card(r, n);
 	if ((n = ask("network", SVC_NAS, 0x0024, NULL, 0, r, sizeof(r))) >= 0)
 		dec_serving(r, n, 0);
+	n = ask("nr_preference", SVC_NAS, 0x0034, NULL, 0, r, sizeof(r));
+	dec_nr_preference(n >= 0 ? r : NULL, n, 0);
 	if ((n = ask("signal", SVC_NAS, 0x004F, NULL, 0, r, sizeof(r))) >= 0)
 		dec_signal(r, n, 0);
 	/* the stored APN: name only (TLV 0x14), never the credentials */
@@ -479,6 +560,8 @@ static int cmd_network(void)
 		return 1;
 	}
 	dec_serving(r, n, 1);
+	n = qmi_req(&s, 0x0034, NULL, 0, r, sizeof(r));
+	dec_nr_preference(n >= 0 ? r : NULL, n, 1);
 	n = qmi_req(&s, 0x004F, NULL, 0, r, sizeof(r));
 	if (n >= 0)
 		dec_signal(r, n, 1);
@@ -677,7 +760,7 @@ static int cmd_connect(int argc, char **argv)
 		default: return usage();
 		}
 	}
-	openlog("mi10-lte", 0, LOG_DAEMON);
+	openlog("mi10-cellular", 0, LOG_DAEMON);
 	kmsg_fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
@@ -846,7 +929,7 @@ static int cmd_connect(int argc, char **argv)
 
 static int usage(void)
 {
-	fprintf(stderr, "usage: mi10-qmi [-t MS] lookup [SERVICE] | info | network | online |\n"
+	fprintf(stderr, "usage: mi10-qmi [-t MS] lookup [SERVICE] | info | network | online | nr-auto |\n"
 		"       raw SERVICE MSG [TLV:HEX...] | dtr DEVICE |\n"
 		"       connect [-a APN] [-u USER -p PASS [-A pap|chap|both]] [-e IFACE] [-m MUX] [-H HOOK]\n");
 	return 2;
@@ -876,6 +959,8 @@ int main(int argc, char **argv)
 		return cmd_network();
 	if (!strcmp(argv[0], "online"))
 		return cmd_online();
+	if (!strcmp(argv[0], "nr-auto"))
+		return cmd_nr_auto();
 	if (!strcmp(argv[0], "connect"))
 		return cmd_connect(argc, argv);
 	if (!strcmp(argv[0], "raw") && argc >= 3)
