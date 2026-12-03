@@ -10,18 +10,27 @@ This directory pins the Umi UEFI source used for a Linux-only port. It does not 
 
 The referenced upstream Umi profile is paired with UniXNU and includes `UniXNUPkg` and `DarwinBootPkg`. This project must not build, bundle, or redistribute XNU, IPSW, Apple-only binaries, or Darwin boot components. The upstream Umi package also describes a read-only RAM FAT payload; that is useful for early diagnostics but does not provide persistent UFS storage, GPT discovery, or a tested Linux EFI handoff. Do not reuse its Darwin memory labels or assumptions as a Linux memory map.
 
-The next code change must create a separately named `umiLinux` profile/overlay and prove from the generated DSC/FDF and firmware volume manifest that no Darwin/UniXNU component is present. Its initial device scope is a Fastboot-loaded Android Boot v2 wrapper that enters UEFI, displays inherited GOP, exposes diagnostics and the observed memory map, and returns through the existing recovery path. It must not write any device partition.
+`prepare-linux-profile.py` creates a separately named `umiLinux` profile in a disposable pinned source clone. It filters DarwinBoot/UniXNU entries from the generated DSC/FDF/APRIORI inputs, removes unused Apple-oriented diagnostic components, enables the existing Umi GOP/button and RAM payload paths, and adds a small EFI memory-map diagnostic app. The generator emits an input/output digest manifest and stops if a forbidden component reference remains. Example:
+
+```sh
+./fetch-source.sh /tmp/uefi-umi-source
+python3 ./prepare-linux-profile.py /tmp/uefi-umi-source
+```
+
+The generated profile is diagnostic-only. Its first intended device scope is a Fastboot-loaded Android Boot wrapper using the locked upstream `umi.toml` format; it enters UEFI, displays inherited GOP, reports the memory map, and returns through the existing recovery path. It must not write any device partition or alter the proven Android Boot v2 default path.
+
+No firmware build is claimed here. The paired UniXNU build notes identify macOS ARM64 as the verified host; Linux builds are unqualified in that reference. This Linux-only profile must first build from a clean source clone and pass static FV inspection, then undergo Fastboot RAM boot and memory-map review on the target device.
 
 ## Acceptance gates
 
 | Area | State |
 | --- | --- |
 | Source/submodule pinning and license provenance | Pinned; fetch helper added |
-| Linux-only DSC/FDF and Umi overlay | Not implemented; no UEFI image is claimed |
-| BootShim Android Boot v2 packaging | Research only; RAM boot gate remains open |
-| GOP and physical-key inventory | Present in upstream source; not qualified in a Linux-only build |
-| Memory map | Upstream diagnostic code exists; Linux handoff map not audited |
-| EFI Shell/diagnostic app | Upstream diagnostics exist; no approved Linux profile artifact |
+| Linux-only DSC/FDF and Umi overlay | Generator and static component filter implemented; no UEFI image is claimed |
+| BootShim Android Boot v2 packaging | Uses pinned upstream builder config; not built, RAM boot gate remains open |
+| GOP and physical-key inventory | Existing upstream drivers included by profile generator; not qualified in a Linux-only build |
+| Memory map | Diagnostic app and upstream descriptor map included; Linux handoff map not audited |
+| EFI diagnostic app | Linux-only memory map reader added; not compiled or run on device |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | Not tested |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |
