@@ -22,6 +22,10 @@ WORKFLOW = ".github/workflows/build-kernel.yml"
 SHA = r"[0-9a-f]{40}"
 HASH = r"[0-9a-f]{64}"
 PROFILE_RATE = {"release": "60", "csot-60": "60", "csot-90": "90"}
+LOCAL_MODEM_PROFILE = "csot-90-touch-audio-lte"
+LOCAL_TOUCH_PROFILES = {"csot-90-touch", "csot-90-touch-audio", LOCAL_MODEM_PROFILE}
+LOCAL_AUDIO_PROFILES = {"csot-90-audio", "csot-90-touch-audio", LOCAL_MODEM_PROFILE}
+LOCAL_PROFILE_RATE = {**PROFILE_RATE, **dict.fromkeys(LOCAL_TOUCH_PROFILES | LOCAL_AUDIO_PROFILES, "90")}
 VERSION = r"6\.18\.(?:0|[1-9][0-9]*)"
 ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot(?P<rate>60|90)\.tar\.gz")
 BOOT_FILES = ("arch/arm64/boot/Image", "boot-csot.dtb", "native-display-cmdline")
@@ -71,7 +75,17 @@ def pack(kernel, module_root, output, profile, source):
             "linux_commit": (kernel / "kernel-source.tsv").read_text().split()[1],
             "patches_sha256": sha256(kernel / "armbian-patches.tsv"),
         }, sort_keys=True) + "\n")
-        if PROFILE_RATE.get(profile) != rate or not re.fullmatch(SHA, source):
+        profile_marker = kernel / "touch-profile"
+        touch = profile_marker.read_text().strip() if profile_marker.is_file() else "off"
+        expected_touch = "st-fts" if profile in LOCAL_TOUCH_PROFILES else "off"
+        audio_marker = kernel / "audio-profile"
+        audio = audio_marker.read_text().strip() if audio_marker.is_file() else "0"
+        expected_audio = "1" if profile in LOCAL_AUDIO_PROFILES else "0"
+        modem_marker = kernel / "modem-profile"
+        modem = modem_marker.read_text().strip() if modem_marker.is_file() else "0"
+        expected_modem = "1" if profile == LOCAL_MODEM_PROFILE else "0"
+        if (LOCAL_PROFILE_RATE.get(profile) != rate or touch != expected_touch
+                or audio != expected_audio or modem != expected_modem or not re.fullmatch(SHA, source)):
             raise ValueError("Build profile or source SHA does not match the package")
         with tarfile.open(bundle, "w:gz", compresslevel=3) as archive:
             for name_in_bundle in FILES[:-1]:
@@ -234,7 +248,7 @@ def read_build(root):
     version, rate, _ = read_kernel(root)
     build = json.loads((root / "build.json").read_text())
     if (set(build) != {"source_commit", "linux_commit", "profile", "version", "patches_sha256"}
-            or PROFILE_RATE.get(build["profile"]) != rate or build["version"] != version
+            or LOCAL_PROFILE_RATE.get(build["profile"]) != rate or build["version"] != version
             or not re.fullmatch(SHA, build["source_commit"])
             or build["linux_commit"] != (root / "kernel-source.tsv").read_text().split()[1]
             or build["patches_sha256"] != sha256(root / "armbian-patches.tsv")):
@@ -314,7 +328,7 @@ def open_local_package(args, root, unpacked):
     path = args.local_package
     match = ASSET.fullmatch(path.name)
     if (path.is_symlink() or not path.is_file() or not match
-            or PROFILE_RATE[args.profile] != match["rate"]
+            or LOCAL_PROFILE_RATE[args.profile] != match["rate"]
             or not all(re.fullmatch(pattern, value or "") for pattern, value in
                        ((SHA, args.source), (SHA, args.linux_commit), (HASH, args.package_sha256)))):
         raise ValueError("Require a regular local Umi package, pinned source/Linux SHAs, profile and SHA-256")
@@ -444,7 +458,7 @@ def main():
     package.add_argument("kernel", type=Path)
     package.add_argument("module_root", type=Path)
     package.add_argument("output", type=Path)
-    package.add_argument("--profile", required=True, choices=PROFILE_RATE)
+    package.add_argument("--profile", required=True, choices=LOCAL_PROFILE_RATE)
     package.add_argument("--source", required=True)
     promotion = commands.add_parser("promote", help="verify a physical acceptance and optionally publish")
     candidate = commands.add_parser("fetch-candidate", help="verify and unpack one CI build for local debugging")
@@ -459,7 +473,8 @@ def main():
         request.add_argument("--package-sha256", required=local_only)
     for request in (promotion, candidate, local):
         request.add_argument("--source", required=True)
-        request.add_argument("--profile", required=True, choices=PROFILE_RATE)
+        choices = LOCAL_PROFILE_RATE if request is local else PROFILE_RATE
+        request.add_argument("--profile", required=True, choices=choices)
     for request in (promotion, candidate):
         request.add_argument("--run-id", required=request is candidate, type=int)
         request.add_argument("--run-attempt", required=request is candidate, type=int)

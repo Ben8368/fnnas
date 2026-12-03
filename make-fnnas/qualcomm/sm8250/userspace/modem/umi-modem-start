@@ -1,0 +1,65 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+umask 077
+
+run=/run/umi-modem
+firmware=/usr/lib/firmware/qcom/sdx55m
+libexec=/usr/libexec/umi-modem
+[[ $(stat -f -c %T "$run") == tmpfs ]]
+mkdir -p -- "$run/efs"
+
+modems=()
+for device in /sys/bus/pci/devices/0002:*; do
+    [[ -r $device/vendor && -r $device/device && -r $device/subsystem_vendor && -r $device/subsystem_device ]] || continue
+    [[ $(< "$device/vendor") == 0x17cb && $(< "$device/device") == 0x0306 &&
+        $(< "$device/subsystem_vendor") == 0x17cb && $(< "$device/subsystem_device") == 0x010c ]] || continue
+    modems+=("$device")
+done
+[[ ${#modems[@]} == 1 ]] || { echo 'Expected one Umi SDX55M on PCIe RC2' >&2; exit 1; }
+device=${modems[0]}
+
+# These image IDs were captured from the stock Umi boot protocol.
+images=(6:apps.mbn 8:qdsp6sw.mbn 21:sbl1.mbn 23:aop.mbn 25:tz.mbn 29:acdb.mbn
+        33:hyp.mbn 34:mdmddr.mbn 36:multi_image_qti.mbn 37:multi_image.mbn
+        38:xbl_cfg.elf 40:apdp.mbn 41:devcfg.mbn 42:sec.elf)
+for entry in "${images[@]}"; do
+    file=$firmware/${entry#*:}
+    [[ -f $file && ! -L $file && -s $file ]] || { echo "Missing $file" >&2; exit 1; }
+    printf '%s %s\n' "${entry%%:*}" "$file"
+done > "$run/images.map"
+
+part_path() {
+    local label=$1 props name
+    local -a paths=()
+    for props in /sys/class/block/sd*[0-9]/uevent; do
+        [[ -f $props ]] || continue
+        grep -Fxq -- "PARTNAME=$label" "$props" || continue
+        name=$(sed -n 's/^DEVNAME=//p' "$props")
+        if [[ $name =~ ^sd[a-z]+[0-9]+$ && -b /dev/$name &&
+            $(readlink -f "${props%/uevent}") == */1d84000.*/* ]]; then
+            paths+=("/dev/$name")
+        fi
+    done
+    [[ ${#paths[@]} == 1 ]] || { echo "Missing or ambiguous UFS partition $label" >&2; return 1; }
+    printf '%s\n' "${paths[0]}"
+}
+for entry in 16:mdm1m9kefs1 17:mdm1m9kefs2 20:mdm1m9kefs3; do
+    part=$(part_path "${entry#*:}")
+    printf '%s %s\n' "${entry%%:*}" "$part" >> "$run/images.map"
+done
+
+for attempt in {1..50}; do
+    [[ -e /run/umi-modem-tftp/ready ]] && break
+    sleep 0.1
+done
+[[ -e /run/umi-modem-tftp/ready ]] || { echo 'QRTR TFTP v3 did not start' >&2; exit 1; }
+modprobe -a mhi_sahara_cdev qrtr-mhi mhi_net
+module=/sys/module/mhi_pci_generic/parameters/umi_sdx55_ready
+if [[ ! -f $module ]]; then modprobe mhi_pci_generic umi_sdx55_ready=1; fi
+if [[ ! -L $device/driver ]]; then
+    printf '1\n' > "$module"
+    printf '%s\n' "${device##*/}" > /sys/bus/pci/drivers/mhi-pci-generic/bind
+fi
+[[ $(readlink "$device/driver") == */mhi-pci-generic ]]
+exec "$libexec/mi10-mdm" -M -m "$run/images.map" -e "$run/efs"

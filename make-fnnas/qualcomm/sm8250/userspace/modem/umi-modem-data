@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+libexec=/usr/libexec/umi-modem
+phy=mhi_hwip0
+net=umiwwan0
+case ${1:-start} in
+    stop)
+        [[ -L /sys/class/net/$net/lower_$phy ]] || exit 0
+        if command -v resolvectl >/dev/null; then resolvectl revert "$net" || :; fi
+        ip link del dev "$net"
+        exit
+        ;;
+    start) ;;
+    *) exit 2 ;;
+esac
+for attempt in {1..45}; do
+    if [[ -e /sys/class/net/$phy ]] && "$libexec/mi10-qmi" -t 1500 online; then break; fi
+    sleep 1
+    [[ $attempt != 45 ]] || { echo 'Umi modem radio did not start' >&2; exit 1; }
+done
+[[ $(readlink -f /sys/class/net/$phy) == */0002:*/net/$phy ]]
+modprobe rmnet
+ip link set dev "$phy" up
+ip link add link "$phy" name "$net" type rmnet mux_id 1 ingress-deaggregation on
+ip link set dev "$net" up
+args=()
+if [[ -n ${UMI_MODEM_APN:-} ]]; then args=(-a "$UMI_MODEM_APN"); fi
+exec "$libexec/mi10-qmi" -t 10000 connect -e 4 -m 1 "${args[@]}" -H "$libexec/umi-modem-data-up"

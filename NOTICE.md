@@ -69,3 +69,41 @@
 - [ ] 在 Release 说明中记录镜像的实际首启账号策略，以及保留基带分区和原厂 DTBO 的要求
 - [ ] 发布镜像时附上对应的 SHA-256 校验清单和校验方法
 - [ ] 确保发布镜像中不含个人信息（WiFi 凭据、SSH 私钥、设备序列号等）
+
+### Optional Umi ST FTS input
+
+The Umi ST FTS driver is GPL-2.0-only. Protocol, board measurements and GPI DMA
+wrap1 offset were cross-checked against `colorgarden/umi-mainline` at
+`0037f5f22e49146472a8032d56d679219d58b2de` (`patches/fts-umi.c`, `docs/TOUCH.md`,
+`dts/sm8250-xiaomi-umi-touch.dtsi`) and the corresponding Nura backport at
+`0b3c6595dced044e2c965f451ee63fb66e819048` (`0001`, `0005`). The separately
+licensed board fragment is BSD-3-Clause. Neither the vendor FTS driver nor its
+firmware, limits tables, debug interfaces or flashing logic are included.
+
+### Optional Umi internal audio
+
+The audio routing and amplifier behavior were cross-checked against
+`miercolesvd/nura-mi10-umi-port` at `0b3c6595dced044e2c965f451ee63fb66e819048`
+(kernel patches `0005`, `0007`, `0008`, `0009` and the device package's MIT
+ALSA UCM configuration). The local audio profile requires privately supplied
+stock Umi ADSP firmware; no vendor audio binary is included in the repository.
+
+### Optional Umi SDX55M mobile data
+
+The board sequence and Sahara/EFS transport adapt `miercolesvd/nura-mi10-umi-port`
+at `0b3c6595dced044e2c965f451ee63fb66e819048`, kernel patches `0011`, `0012` and
+`0014` under `pmaports/device/testing/linux-xiaomi-umi`, and the GPL-2.0
+`mi10-mdm.c` and `mi10-qmi.c` from its `umi-modem` package. Retained file-level
+SPDX notices identify the code used. The shared Foxconn and Qualcomm PCI
+entries retain their upstream channel tables, and Umi uses the kernel's
+standard MSI allocation. The reference `0013` debugging parameter
+(SHA-256 `415cf61df147c402b61ebffbcbd7abc4016af5f0300eb9973850cc10cff2546`)
+is not used because it hard-caps MSI vectors for the generic controller.
+The modem boot and EFS userspace tests use synthetic data only.
+
+The QRTR TFTP daemon derives from `linux-msm/tqftpserv` at `eb4b9a04`, as
+vendored by the same Nura revision. The linked QRTR library comes from
+`linux-msm/qrtr` v1.1 at `8f9b2bc3b60f59ecc9e6193764fa885cdef7f0ce`.
+Both ship with their BSD-3-Clause license notices in `userspace/modem` and
+in the native image. The firmware images and carrier files are supplied
+locally from the stock Umi ROM.

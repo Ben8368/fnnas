@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	umi_touch_boost: regulator-touch-boost {
+		compatible = "regulator-fixed";
+		regulator-name = "umi-touch-boost";
+		gpio = <&{/soc@0/spmi@c440000/pmic@2/gpio@c000} 5 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <4000>;
+	};
+};
+
+&{/soc@0/geniqup@ac0000/i2c@a94000} {
+	status = "okay";
+};
+
+umi_touch: &{/soc@0/geniqup@ac0000/i2c@a94000/fts@49} {
+	compatible = "xiaomi,umi-st-fts";
+	interrupts = <39 IRQ_TYPE_LEVEL_LOW>;
+	pinctrl-names = "default", "sleep";
+	reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+	boost-supply = <&umi_touch_boost>;
+	touchscreen-size-x = <1080>;
+	touchscreen-size-y = <2340>;
+};
+
+&{/soc@0/dma-controller@a00000} {
+	compatible = "qcom,sm8250-gpi-dma-1", "qcom,sm8250-gpi-dma";
+};

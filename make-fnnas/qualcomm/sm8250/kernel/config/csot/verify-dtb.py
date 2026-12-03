@@ -5,6 +5,10 @@ import sys
 blob, refresh = sys.argv[1:3]
 lab = len(sys.argv) == 3 or sys.argv[3] == '1'
 rx_profile = sys.argv[4] if len(sys.argv) > 4 else 'off'
+touch_profile = sys.argv[5] if len(sys.argv) > 5 else 'off'
+
+audio_profile = sys.argv[6] if len(sys.argv) > 6 else '0'
+modem_profile = sys.argv[7] if len(sys.argv) > 7 else '0'
 
 
 def get(node, prop, kind='s'):
@@ -31,7 +35,49 @@ def require(condition, context):
 
 
 require(refresh in ('60', '90'), 'refresh selector')
+require(touch_profile == 'off' or (touch_profile == 'st-fts' and not lab and refresh == '90'), 'touch selector')
+if touch_profile == 'st-fts':
+    touch = node('umi_touch')
+    bus = touch.rsplit('/', 1)[0]
+    boost = node('umi_touch_boost')
+    gpio = phandle(node('tlmm'))
+    require(bus == '/soc@0/geniqup@ac0000/i2c@a94000'
+            and get(bus, 'status') == 'okay', 'ST FTS GENI bus')
+    require(get(touch, 'status') == 'okay' and get(touch, 'reg', 'x') == '49'
+            and get(touch, 'compatible') == 'xiaomi,umi-st-fts', 'ST FTS binding')
+    require(get(touch, 'interrupt-parent', 'u') == gpio
+            and get(touch, 'interrupts', 'u') == '39 8'
+            and get(touch, 'reset-gpios', 'u') == f'{gpio} 38 1', 'ST FTS GPIOs')
+    require(get(touch, 'vdd-supply', 'u') == phandle('/soc@0/rsc@18200000/regulators-1/ldo1')
+            and get(touch, 'avdd-supply', 'u') == phandle('/vreg-touch-vddio')
+            and get(touch, 'boost-supply', 'u') == phandle(boost), 'ST FTS supplies')
+    require(get(boost, 'gpio', 'u') == f"{phandle('/soc@0/spmi@c440000/pmic@2/gpio@c000')} 5 0"
+            and get(boost, 'startup-delay-us', 'u') == '4000'
+            and 'enable-active-high' in properties(boost), 'ST FTS boost')
+else:
+    require('umi_touch_boost' not in properties('/__symbols__'), 'ST FTS disabled profile')
 require(get('/', 'model') == 'Xiaomi Mi 10 (CSOT)', 'panel variant')
+require(modem_profile in ('0', '1'), 'modem selector')
+if not lab:
+    rc2 = '/soc@0/pcie@1c10000'
+    if modem_profile == '1':
+        gic = '/soc@0/interrupt-controller@17a00000'
+        pmic = '/soc@0/spmi@c440000/qcom,pmxprairie@8'
+        power = node('umi_sdx55_power')
+        require(get(rc2, 'status') == 'okay' and 'xiaomi,flashless-sdx55' in properties(rc2)
+                and get('/soc@0/phy@1c16000', 'status') == 'okay', 'LTE PCIe RC2/PHY')
+        smmu = phandle('/soc@0/iommu@15000000')
+        require(get(rc2, 'iommu-map', 'u') == f'0 {smmu} 7424 1 256 {smmu} 7425 1',
+                'LTE RC2 requester IDs and SMMU stream IDs')
+        require(get(rc2, 'msi-parent', 'u') == phandle(gic) and 'msi-controller' in properties(gic)
+                and get(gic, 'mbi-ranges', 'u') == '864 32'
+                and get(gic, 'mbi-alias', 'x') == '0 17a10000', 'LTE GICv3 MBI')
+        require(get(pmic, 'reg', 'u') == '8 0' and power == pmic + '/modem-power@800'
+                and get(rc2, 'vddpe-3v3-supply', 'u') == phandle(power)
+                and get(power, 'ap2mdm-status-gpios', 'u') == f"{phandle(node('tlmm'))} 56 0",
+                'LTE PMX55 and status GPIO')
+    else:
+        require('umi_sdx55_power' not in properties('/__symbols__'), 'LTE disabled profile')
 if not lab:
     bluetooth = '/soc@0/geniqup@9c0000/serial@998000/bluetooth'
     pmu = '/qca6390-pmu'
@@ -42,7 +88,6 @@ if not lab:
     for name, ldo in zip(('rfacmn', 'aon', 'btcmx', 'rfa0p8', 'rfa1p2', 'rfa1p7'), (0, 1, 4, 5, 6, 7)):
         require(get(bluetooth, f'vdd{name}-supply', 'u') == phandle(f'{pmu}/regulators/ldo{ldo}'),
                 f'Bluetooth PMU vdd{name} supply')
-    require(get('/soc@0/pinctrl@33c0000', 'status') == 'disabled', 'unsupported ADSP clock consumer')
     glue = '/soc@0/usb@a6f8800'
     dwc3 = glue + '/usb@a600000'
     pmic = '/soc@0/spmi@c440000/pmic@2'
@@ -106,12 +151,29 @@ else:
             'PM8150B charger ADC5 channels')
     require(get('/soc@0/gpu@3d00000/zap-shader', 'firmware-name') == 'qcom/sm8250/a650_zap.mbn',
             'Adreno early ZAP firmware path')
-    for path in ('/sound', '/soc@0/codec@3370000', '/soc@0/soundwire@3210000',
-                 '/soc@0/soundwire@3230000', '/soc@0/geniqup@ac0000/i2c@a94000',
-                 '/audio-codec',
-                 '/soc@0/geniqup@9c0000/i2c@98c000/speaker-amp@40',
-                 '/soc@0/geniqup@9c0000/i2c@98c000/speaker-amp@42'):
-        require(get(path, 'status') == 'disabled', path)
+    if touch_profile == 'off':
+        require(get('/soc@0/geniqup@ac0000/i2c@a94000', 'status') == 'disabled', 'FTS off')
+    adsp = '/soc@0/remoteproc@17300000'
+    amps = '/soc@0/geniqup@9c0000/i2c@98c000'
+    require(audio_profile == '0' or (audio_profile == '1' and refresh == '90'), 'audio selector')
+    audio_status = 'okay' if audio_profile == '1' else 'disabled'
+    for path in (adsp, '/sound', '/soc@0/pinctrl@33c0000', '/soc@0/codec@3370000',
+                 '/soc@0/rxmacro@3200000', '/soc@0/txmacro@3220000',
+                 '/soc@0/soundwire@3210000', '/soc@0/soundwire@3230000',
+                 '/audio-codec', f'{amps}/speaker-amp@40', f'{amps}/speaker-amp@42'):
+        require(get(path, 'status') == audio_status, path)
+    if audio_profile == '1':
+        require(get(adsp, 'firmware-name') == 'qcom/sm8250/xiaomi/umi/adsp.mdt', 'Umi ADSP firmware')
+        require(get('/soc@0/soundwire@3210000/wcd9380-rx@0,4', 'reg', 'u') == '0 4'
+                and get('/soc@0/soundwire@3230000/wcd9380-tx@0,3', 'reg', 'u') == '0 3',
+                'Umi WCD9380 SoundWire link and unique IDs')
+        top = phandle(f'{amps}/speaker-amp@42')
+        bottom = phandle(f'{amps}/speaker-amp@40')
+        require(get('/sound/speaker-dai-link/codec', 'sound-dai', 'u') == f'{top} 0 {bottom} 0',
+                'Umi amplifier stereo order')
+        require(get('/sound/mm2-dai-link/cpu', 'sound-dai', 'u').split()[-1] == '1'
+                and get('/sound/wcd-capture-dai-link/cpu', 'sound-dai', 'u').split()[-1] == '120',
+                'Umi internal microphone route')
 fb = node('framebuffer')
 require('status' not in properties(fb) or get(fb, 'status') == 'okay', 'framebuffer hand-off')
 require(fb == '/chosen/framebuffer@9c000000' and get(fb, 'compatible') == 'simple-framebuffer', 'ABL framebuffer')

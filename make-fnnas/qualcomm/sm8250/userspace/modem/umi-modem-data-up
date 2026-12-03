@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+net=umiwwan0
+[[ -L /sys/class/net/$net/lower_mhi_hwip0 && $PREFIX =~ ^([1-9]|[12][0-9]|3[0-2])$ ]]
+[[ $MTU =~ ^[0-9]{3,4}$ ]] && (( MTU >= 576 && MTU <= 9000 ))
+ip link set dev "$net" mtu "$MTU"
+ip -4 addr add "$IP/$PREFIX" dev "$net"
+ip -4 route add default dev "$net" metric 2500 proto static
+if command -v resolvectl >/dev/null && resolvectl status >/dev/null 2>&1; then
+    dns=()
+    [[ -z $DNS1 ]] || dns+=("$DNS1")
+    [[ -z $DNS2 ]] || dns+=("$DNS2")
+    if (( ${#dns[@]} )); then resolvectl dns "$net" "${dns[@]}"; fi
+fi

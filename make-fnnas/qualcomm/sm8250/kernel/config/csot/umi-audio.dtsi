@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+
+/* Stock Umi firmware, supplied privately at native image assembly. */
+&{/soc@0/remoteproc@17300000} {
+	status = "okay";
+	firmware-name = "qcom/sm8250/xiaomi/umi/adsp.mdt";
+};
+
+&{/soc@0/remoteproc@17300000/glink-edge/apr/service@3} {
+	iommus = <&{/soc@0/iommu@15000000} 0x1801 0>;
+};
+
+&{/soc@0/remoteproc@17300000/glink-edge/apr/service@4/dais/dai@20} {
+	qcom,sd-lines = <1>;
+};
+
+umi_q6afe: &{/soc@0/remoteproc@17300000/glink-edge/apr/service@4/dais} {};
+umi_q6asm: &{/soc@0/remoteproc@17300000/glink-edge/apr/service@7/dais} {
+	dai@1 { reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>; };
+};
+umi_q6routing: &{/soc@0/remoteproc@17300000/glink-edge/apr/service@8/routing} {};
+
+&{/soc@0/pinctrl@33c0000} { status = "okay"; };
+&{/soc@0/codec@3370000} { status = "okay"; };
+&{/soc@0/rxmacro@3200000} { status = "okay"; };
+umi_txmacro: &{/soc@0/txmacro@3220000} { status = "okay"; };
+&{/soc@0/soundwire@3210000} { status = "okay"; };
+umi_swr_tx: &{/soc@0/soundwire@3230000} { status = "okay"; };
+
+/* SoundWire OF describes the link and unique ID in separate cells. */
+&{/soc@0/soundwire@3210000/wcd9380-rx@0,4} { reg = <0 4>; };
+&{/soc@0/soundwire@3230000/wcd9380-tx@0,3} { reg = <0 3>; };
+
+umi_wcd: &{/audio-codec} {
+	status = "okay";
+	qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000 500000 500000 500000 500000>;
+	qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+	qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+};
+
+umi_amp_bottom: &{/soc@0/geniqup@9c0000/i2c@98c000/speaker-amp@40} {
+	compatible = "xiaomi,umi-cs35l41", "cirrus,cs35l41";
+	status = "okay";
+	sound-name-prefix = "RCV";
+	VA-supply = <&{/soc@0/rsc@18200000/regulators-0/smps4}>;
+	VP-supply = <&{/vph-pwr-regulator}>;
+};
+
+umi_amp_top: &{/soc@0/geniqup@9c0000/i2c@98c000/speaker-amp@42} {
+	compatible = "xiaomi,umi-cs35l41", "cirrus,cs35l41";
+	status = "okay";
+	sound-name-prefix = "LCV";
+	VA-supply = <&{/soc@0/rsc@18200000/regulators-0/smps4}>;
+	VP-supply = <&{/vph-pwr-regulator}>;
+};
+
+&{/sound} {
+	compatible = "xiaomi,umi-sndcard", "qcom,sm8250-sndcard";
+	status = "okay";
+	/* Only the two built-in analog microphones are exposed. */
+	audio-routing = "AMIC1", "MIC BIAS1",
+			"AMIC5", "MIC BIAS4",
+			"TX SWR_ADC0", "ADC1_OUTPUT",
+			"TX SWR_ADC3", "ADC4_OUTPUT";
+
+	mm2-dai-link {
+		link-name = "MultiMedia2";
+		cpu { sound-dai = <&umi_q6asm MSM_FRONTEND_DAI_MULTIMEDIA2>; };
+	};
+
+	wcd-capture-dai-link {
+		link-name = "WCD Capture";
+		cpu { sound-dai = <&umi_q6afe TX_CODEC_DMA_TX_3>; };
+		platform { sound-dai = <&umi_q6routing>; };
+		codec { sound-dai = <&umi_wcd 1>, <&umi_swr_tx 0>, <&umi_txmacro 0>; };
+	};
+};
+
+&{/sound/speaker-dai-link/codec} {
+	/* Each amplifier consumes exactly one MI2S slot: top = L, bottom = R. */
+	sound-dai = <&umi_amp_top 0>, <&umi_amp_bottom 0>;
+};
