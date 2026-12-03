@@ -3,11 +3,28 @@
 set -euo pipefail
 while IFS= read -r -d '' file; do
     if [[ -f "$file" ]]; then bash -n "$file"; fi
-done < <(git ls-files -z -- ':(glob)make-fnnas/qualcomm/sm8250/**/*.sh' renas rekernel refnos rekernel-umi \
+done < <(git ls-files -z -- ':(glob)make-fnnas/qualcomm/sm8250/**/*.sh' renas rekernel \
     'make-fnnas/fnnas-files/different-files/xiaomi-umi/rootfs/usr/local/bin/*' 'make-fnnas/fnnas-files/different-files/xiaomi-umi/rootfs/usr/local/sbin/*' \
     'make-fnnas/fnnas-files/different-files/xiaomi-umi/rootfs/usr/local/lib/umi/*')
-[[ $(bash rekernel -b xiaomi-umi query locked) == "$(bash rekernel-umi query locked)" ]]
-[[ $(bash renas -b xiaomi-umi kernel query --help) == "$(bash refnos kernel query --help)" ]]
+locked_kernel=$(bash rekernel -b xiaomi-umi query locked)
+[[ $locked_kernel =~ ^6\.18\.[0-9]+[[:space:]][0-9a-f]{40}$ ]]
+bash renas -b xiaomi-umi kernel query --help >/dev/null
+boot_help=$(bash renas -b xiaomi-umi boot --help)
+[[ $boot_help == *'renas -b xiaomi-umi boot'* ]]
+
+check_rejected_board_selection() {
+    local output status=0
+    output=$(bash renas "$@" --help 2>&1) || status=$?
+    if [[ $status != 2 || $output != 'Select xiaomi-umi once, with no other board.' ]]; then
+        printf 'Unexpected mixed-board result (%s): %s\n' "$status" "$output" >&2
+        exit 1
+    fi
+}
+check_rejected_board_selection -b xiaomi-umi -b rockchip
+check_rejected_board_selection -b rockchip --board xiaomi-umi
+check_rejected_board_selection -b xiaomi-umi --Board xiaomi-umi
+check_rejected_board_selection -b xiaomi-umi_rockchip
+check_rejected_board_selection -b rockchip_xiaomi-umi
 bash renas -b xiaomi-umi -k 6.18.y -a true kernel query --help >/dev/null
 if bash renas -b xiaomi-umi -k 6.18.y -a false kernel query --help; then
     echo 'A fixed Umi kernel selection must name a concrete version.' >&2
