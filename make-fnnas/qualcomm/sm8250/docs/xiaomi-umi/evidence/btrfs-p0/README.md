@@ -27,7 +27,7 @@
 
 ## 配置与模块依赖
 
-实际构建配置见[基线 kernel.config](../../../../kernel/config/umi-6.18.60-base.config)。两份完整 CSOT 配置已移入独立归档 `D:\fnnas\evidence-archive\umi-btrfs-p0-20261126\artifacts`，摘要见 [SHA256SUMS-archived-evidence.txt](artifacts/SHA256SUMS-archived-evidence.txt)。基线配置 SHA-256 为 `a29b9bcfc0d70b4d48e75806fe26ba9766801ffd4915544d8fce483513bdac7e`；构建会从固定 base boot 重新提取 IKCONFIG 并逐字节核对。最终配置关键项：
+实际构建配置见[基线 kernel.config](../../../../kernel/config/umi-6.18.60-base.config)。两份完整 CSOT 配置已移入独立归档 `D:\fnnas-evidence-archive\umi-btrfs-p0-20261126\artifacts`，摘要见 [SHA256SUMS-archived-evidence.txt](artifacts/SHA256SUMS-archived-evidence.txt)。基线配置 SHA-256 为 `a29b9bcfc0d70b4d48e75806fe26ba9766801ffd4915544d8fce483513bdac7e`；构建会从固定 base boot 重新提取 IKCONFIG 并逐字节核对。最终配置关键项：
 
 ```text
 CONFIG_BTRFS_FS=y
