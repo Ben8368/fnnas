@@ -1,6 +1,6 @@
 # 历史 Debian 基线（已退役）
 
-本仓库**不再维护**独立的小米 10 Debian/Armbian 适配、构建或刷机材料。当前唯一支持路径是[原生 fnOS 入门](./getting-started.md)。
+本仓库**不再维护**独立的小米 10 Debian/Armbian 适配、构建或刷机材料。当前唯一支持路径是[原生 fnOS 入门](getting-started.md)。
 
 若仍需查阅早期 Debian 13 体验成品，请使用外部发布：
 

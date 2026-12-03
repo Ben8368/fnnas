@@ -1,8 +1,8 @@
 # FnNAS Qualcomm SM8250 · 小米 10（UMI）
 
-本页记录 FnNAS 对 Qualcomm SM8250 的适配。首个目标设备为小米 10，板级 ID 为 `xiaomi-umi`，手机代号为 `umi`。有关 Amlogic、Allwinner 和 Rockchip 的安装与构建，请参阅 [FnNAS 中文主文档](../../../../README.cn.md)。
+本页记录 FnNAS 对 Qualcomm SM8250 的适配。首个目标设备为小米 10，板级 ID 为 `xiaomi-umi`，手机代号为 `umi`。有关 Amlogic、Allwinner 和 Rockchip 的安装与构建，请参阅 [FnNAS 中文主文档](../../../../../README.cn.md)。
 
-`Ben8368/fnnas` 的 `main` 跟随 `ophub/fnnas`，UMI 开发位于 `codex/qualcomm-sm8250`。通过 `renas -b xiaomi-umi` 处理镜像，通过 `rekernel -b xiaomi-umi` 查询和编译 Linux `6.18.y`。`locked` 用于复现 `6.18.60`。[FnNAS 许可证](../../../../LICENSE) · [源码与版权声明](../../../../NOTICE.md)
+`Ben8368/fnnas` 的 `main` 跟随 `ophub/fnnas`，UMI 开发位于 `codex/qualcomm-sm8250`。通过 `renas -b xiaomi-umi` 处理镜像，通过 `rekernel -b xiaomi-umi` 查询和编译 Linux `6.18.y`。`locked` 用于复现 `6.18.60`。[FnNAS 许可证](../../../../../LICENSE) · [源码与版权声明](../../../../../NOTICE.md)
 
 ---
 
@@ -24,11 +24,11 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 
 | 目标 | 入口 |
 |---|---|
-| 安装当前原生 fnOS | [入门](./getting-started.md) → 随包 `FLASH.md` |
-| 日常运维与排障 | [运维](./operations.md) · [排障](./troubleshooting.md) |
-| 保留 Android 做内核诊断 | [RAM 探针](./ram-probe.md) |
-| 自行构建 / 发布 | [构建](./build.md) · [发布](./release.md) |
-| 历史 Debian（已退役） | [外链说明](./legacy-debian.md) |
+| 安装当前原生 fnOS | [入门](getting-started.md) → 随包 `FLASH.md` |
+| 日常运维与排障 | [运维](operations.md) · [排障](troubleshooting.md) |
+| 保留 Android 做内核诊断 | [RAM 探针](ram-probe.md) |
+| 自行构建 / 发布 | [构建](build.md) · [发布](release.md) |
+| 历史 Debian（已退役） | [外链说明](legacy-debian.md) |
 
 ## 原生 fnOS 适配架构
 
@@ -58,7 +58,7 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 | 原生 `csot-90-touch` 本地候选 | ST FTS 驱动和多点输入路径已接入，触摸事件、显示兼容与恢复待真机验证 |
 | 原生 `csot-90-audio` 本地候选 | 双扬声器及内置双麦的驱动与 ALSA 路由已接入，播放、录音和恢复待真机验证 |
 
-细节见 [发布状态](./release.md)、[原生 OTA](./native-ota.md)、[实验配置](../../../../make-fnnas/qualcomm/sm8250/kernel/config/csot/README.md)。
+细节见 [发布状态](release.md)、[原生 OTA](native-ota.md)、[实验配置](../../kernel/config/csot/README.md)。
 
 ---
 
@@ -100,7 +100,7 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 | **摄像头 / 指纹 / 红外** | 当前未启用 |
 | **板载音频** | 默认未启用；双扬声器和内置双麦已接入 `csot-90-audio` 及整合候选 |
 | **NFC** | 仅集成在可选实验内核，默认发布配置未启用 |
-| **USB Host（外接硬盘 / 键鼠）** | 原生 CSOT 配置使用 Type-C 自动切换 USB 2.0 角色。原生 NCM/ACM 服务随设备控制器启停。外接盘读取和切回 NCM/ACM 仍待真机往返验收。见 [USB 验收步骤](../../../../make-fnnas/qualcomm/sm8250/docs/flash-acceptance.md#usb-host-与设备模式往返)。 |
+| **USB Host（外接硬盘 / 键鼠）** | 原生 CSOT 配置使用 Type-C 自动切换 USB 2.0 角色。原生 NCM/ACM 服务随设备控制器启停。外接盘读取和切回 NCM/ACM 仍待真机往返验收。见 [USB 验收步骤](../flash-acceptance.md#usb-host-与设备模式往返)。 |
 | **休眠 / 深度待机** | 主动 mask `sleep/suspend` 与关闭 WiFi 省电，保障 NAS/服务器 7×24 在线 |
 | **GPU 超频档过热保护** | 基线超频至 800/900 MHz 时无 GPU cooling device 降频保护；NAS 长跑建议保持原厂 587 MHz 或做好散热 |
 
@@ -136,7 +136,7 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 
 用 `./renas -b xiaomi-umi --help` 查看镜像操作，用 `./rekernel -b xiaomi-umi query` 查询可编译的 Linux 源码版本。
 
-[构建目录说明](../../../../make-fnnas/README.cn.md#qualcomm-sm8250) · [SM8250 构建实现](../../../../make-fnnas/qualcomm/sm8250/README.md) · [Umi 构建指南](./build.md)
+[构建目录说明](../../../../../README.cn.md#qualcomm-sm8250) · [SM8250 构建实现](../../README.md) · [Umi 构建指南](build.md)
 
 ---
 
@@ -144,24 +144,24 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 
 | 文档 | 内容 |
 |---|---|
-| [`getting-started.md`](./getting-started.md) | 当前原生 fnOS 安装入口与首启 |
-| [`operations.md`](./operations.md) | USB、WebUI、日志与日常运维 |
-| [`troubleshooting.md`](./troubleshooting.md) | 用户向故障排查 |
-| [`build.md`](./build.md) | 内核选版、底包审计与镜像组装 |
-| [`release.md`](./release.md) | 产物状态、提升、校验与发布 |
-| [`ram-probe.md`](./ram-probe.md) | 保留 Android 的 Fastboot RAM 探针 |
-| [`ram-recovery.md`](./ram-recovery.md) | 独立 RAM Recovery（开发预览） |
-| [`native-ota.md`](./native-ota.md) | 原生 OTA 方案与证据边界 |
-| [`legacy-debian.md`](./legacy-debian.md) | 已退役的独立 Debian 适配说明（外链） |
-| [`CONTRIBUTING.md`](./CONTRIBUTING.md) | 本地检查、PR 拆分与许可边界 |
-| [`RELEASE-NOTES.md`](./RELEASE-NOTES.md) | GitHub Release 正文模板 |
-| [`evidence/btrfs-p0/`](./evidence/btrfs-p0/README.md) | Btrfs P0 RAM 验收证据 |
-| [`NOTICE.md`](../../../../NOTICE.md) | 版权声明与源码出处 |
+| [`getting-started.md`](getting-started.md) | 当前原生 fnOS 安装入口与首启 |
+| [`operations.md`](operations.md) | USB、WebUI、日志与日常运维 |
+| [`troubleshooting.md`](troubleshooting.md) | 用户向故障排查 |
+| [`build.md`](build.md) | 内核选版、底包审计与镜像组装 |
+| [`release.md`](release.md) | 产物状态、提升、校验与发布 |
+| [`ram-probe.md`](ram-probe.md) | 保留 Android 的 Fastboot RAM 探针 |
+| [`ram-recovery.md`](ram-recovery.md) | 独立 RAM Recovery（开发预览） |
+| [`native-ota.md`](native-ota.md) | 原生 OTA 方案与证据边界 |
+| [`legacy-debian.md`](legacy-debian.md) | 已退役的独立 Debian 适配说明（外链） |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | 本地检查、PR 拆分与许可边界 |
+| [`RELEASE-NOTES.md`](RELEASE-NOTES.md) | GitHub Release 正文模板 |
+| [`evidence/btrfs-p0/`](evidence/btrfs-p0/README.md) | Btrfs P0 RAM 验收证据 |
+| [`NOTICE.md`](../../../../../NOTICE.md) | 版权声明与源码出处 |
 
-实现侧验收与布局说明：[`flash-acceptance.md`](../../../../make-fnnas/qualcomm/sm8250/docs/flash-acceptance.md) · [`known-issues.md`](../../../../make-fnnas/qualcomm/sm8250/docs/known-issues.md) · [`umi-storage-layout.md`](../../../../make-fnnas/qualcomm/sm8250/docs/umi-storage-layout.md)
+实现侧验收与布局说明：[`flash-acceptance.md`](../flash-acceptance.md) · [`known-issues.md`](../known-issues.md) · [`umi-storage-layout.md`](../umi-storage-layout.md)
 
 ---
 
 ## 六、下载说明
 
-发布状态见 [release.md](./release.md)。大体积镜像不进 Git，使用 [FnNAS Fork Releases](https://github.com/Ben8368/fnnas/releases)。独立 Debian 适配已退役，历史成品仅见 [外链说明](./legacy-debian.md)。
+发布状态见 [release.md](release.md)。大体积镜像不进 Git，使用 [FnNAS Fork Releases](https://github.com/Ben8368/fnnas/releases)。独立 Debian 适配已退役，历史成品仅见 [外链说明](legacy-debian.md)。

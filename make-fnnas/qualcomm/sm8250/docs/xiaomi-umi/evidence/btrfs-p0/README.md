@@ -23,11 +23,11 @@
 
 2026-11-26 用同次完整 release 构建产物完成 RAM 启动验证。USB ACM 记录了 `RESULT: PASS all RAM-only Btrfs P0 checks`；测试镜像随后自动重启。此前 2026-11-25 的模块模式验收仍作为历史记录保留在旧日志中。
 
-可用 [build-btrfs-p0-ramdisk.sh](../../../../../../make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tools/build-btrfs-p0-ramdisk.sh) 从同次 release 构建生成 RAM 测试镜像。脚本检查内核配置中的 Btrfs/crypto/RAID 依赖均为 built-in、模块树与 initramfs 不包含 `btrfs.ko`，再从目标 rootfs 收集测试工具及共享库，生成并只读检查 160 MiB 测试卷并重打包 boot。生成的镜像只能用 `fastboot boot`。
+可用 [build-btrfs-p0-ramdisk.sh](../../../../boot/abl-android-v2/tools/build-btrfs-p0-ramdisk.sh) 从同次 release 构建生成 RAM 测试镜像。脚本检查内核配置中的 Btrfs/crypto/RAID 依赖均为 built-in、模块树与 initramfs 不包含 `btrfs.ko`，再从目标 rootfs 收集测试工具及共享库，生成并只读检查 160 MiB 测试卷并重打包 boot。生成的镜像只能用 `fastboot boot`。
 
 ## 配置与模块依赖
 
-实际构建配置见[基线 kernel.config](../../../../../../make-fnnas/qualcomm/sm8250/kernel/config/umi-6.18.60-base.config)和[CSOT 90 Hz 完整配置](artifacts/umi-6.18.60-csot90-sm8250-btrfs-builtin.config)。基线配置 SHA-256 为 `a29b9bcfc0d70b4d48e75806fe26ba9766801ffd4915544d8fce483513bdac7e`；构建会从固定 base boot 重新提取 IKCONFIG 并逐字节核对。最终配置关键项：
+实际构建配置见[基线 kernel.config](../../../../kernel/config/umi-6.18.60-base.config)。两份完整 CSOT 配置已移入独立归档 `D:\fnnas\evidence-archive\umi-btrfs-p0-20261126\artifacts`，摘要见 [SHA256SUMS-archived-evidence.txt](artifacts/SHA256SUMS-archived-evidence.txt)。基线配置 SHA-256 为 `a29b9bcfc0d70b4d48e75806fe26ba9766801ffd4915544d8fce483513bdac7e`；构建会从固定 base boot 重新提取 IKCONFIG 并逐字节核对。最终配置关键项：
 
 ```text
 CONFIG_BTRFS_FS=y
@@ -48,7 +48,7 @@ CONFIG_RAID6_PQ=y
 
 ## RAM 真机结果
 
-当前 built-in 验收的[USB ACM 日志](artifacts/usb-acm-btrfs-builtin.log)：
+当前 built-in 验收的 USB ACM 日志保存在独立归档；SHA-256 为 `fdccf68502c3455411ee71751c3b654773e50d881cba2acd3a9a4f2f2121f631`：
 
 ```text
 PASS: xxhash64 crypto implementation is available
@@ -61,15 +61,15 @@ PASS: subvolume create and read-only snapshot verified
 RESULT: PASS all RAM-only Btrfs P0 checks
 ```
 
-静态证据包括 [Btrfs 只读检查](artifacts/static-btrfs-check.log)、[boot 分段与 cmdline 核对](artifacts/static-verify.log)、[完整模块依赖](artifacts/btrfs.modprobe-deps.txt)、[`modules.dep`](artifacts/modules.dep)、[`modules.softdep`](artifacts/modules.softdep)、[initramfs 文件清单](artifacts/rebuilt-with-btrfs.list) 和 [SHA256 清单](artifacts/SHA256SUMS.txt)。
+静态证据包括 Btrfs 只读检查、boot 分段与 cmdline 核对、模块依赖、`modules.dep`、`modules.softdep` 和 initramfs 文件清单，均保存在独立归档。每份文件的 SHA-256 见 [归档摘要](artifacts/SHA256SUMS-archived-evidence.txt)。构建产物的历史摘要见 [SHA256SUMS.txt](artifacts/SHA256SUMS.txt)。
 
-此前模块模式的配置差异、模块依赖和 USB 日志是历史验收材料；当前 built-in 镜像及配置哈希见[内置模式 SHA256 清单](artifacts/SHA256SUMS-btrfs-builtin.txt)。
+此前模块模式的配置差异、模块依赖和 USB 日志是历史验收材料，已移入外部归档；当前 built-in 镜像及配置哈希见[内置模式 SHA256 清单](artifacts/SHA256SUMS-btrfs-builtin.txt)。
 
 boot.img 与测试卷本身作为本地/发布产物，不提交 Git；SHA256 与重建/测试脚本一并提交。pstore 原始日志未纳入公开 PR，因为日志包含设备启动标识；无设备序列号的完整验收步骤日志已由 USB ACM 保存。
 
 ## 全内核 RAM 启动与硬件探针
 
-2026-11-26 从完整 CSOT 90 Hz release boot 生成 [RAM 硬件探针镜像](../../../../../../make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tools/make-ram-probe.py)，通过 `fastboot boot` 启动。镜像到达 Linux 6.18.60 诊断 PID 1，运行约 35 秒后按探针设计重启；Android 随后恢复且 `sys.boot_completed=1`。没有刷写分区、挂载或写入手机实际存储。
+2026-11-26 从完整 CSOT 90 Hz release boot 生成 [RAM 硬件探针镜像](../../../../boot/abl-android-v2/tools/make-ram-probe.py)，通过 `fastboot boot` 启动。镜像到达 Linux 6.18.60 诊断 PID 1，运行约 35 秒后按探针设计重启；Android 随后恢复且 `sys.boot_completed=1`。没有刷写分区、挂载或写入手机实际存储。
 
 | 项目 | 结果 | 证据 / 限制 |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ boot.img 与测试卷本身作为本地/发布产物，不提交 Git；SHA256 �
 | SoundWire / GPI / I2C | 未通过或未完成 | 记录到 SoundWire interface clock 缺失、GPI event channel 分配失败及 I2C RX DMA channel 不可用；音频及相关外设不作通过判定 |
 | 完整 Linux 用户空间 | 未测试 | 正式 root UUID 在设备块设备中不存在；探针只运行 RAM PID 1，因此 Docker、Wi-Fi、视频服务等 rootfs 功能不在本次验收范围 |
 
-去重后的 [USB ACM 探针日志](artifacts/ram-kernel-probe-2026-11-26.usb-acm.log)记录内核版本、显示、背光、USB 状态、根 UUID 检查及 charger deferred probe；[ramoops 错误摘录](artifacts/ram-kernel-probe-2026-11-26-kernel-errors.txt)记录 GPU、充电器、SoundWire 和 I2C/GPI DMA 的内核错误。RAM 探针镜像本身不提交 Git；镜像与日志哈希见[清单](artifacts/SHA256SUMS-ram-kernel-probe.txt)。本次探针验证了内核可临时 RAM 启动，但不代表整套用户空间和所有硬件功能通过。
+去重后的 USB ACM 探针日志记录内核版本、显示、背光、USB 状态、根 UUID 检查及 charger deferred probe；ramoops 错误摘录记录 GPU、充电器、SoundWire 和 I2C/GPI DMA 的内核错误。两份记录已移入外部归档，摘要见 [归档清单](artifacts/SHA256SUMS-archived-evidence.txt)。RAM 探针镜像本身不提交 Git；镜像与日志哈希见[清单](artifacts/SHA256SUMS-ram-kernel-probe.txt)。本次探针验证了内核可临时 RAM 启动，但不代表整套用户空间和所有硬件功能通过。
 
 ### 修复后复测（2026-11-26）
 

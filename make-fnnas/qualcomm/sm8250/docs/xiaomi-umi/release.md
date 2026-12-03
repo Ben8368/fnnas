@@ -1,6 +1,6 @@
 # FnNAS 发布与下载 · 小米 10（Umi）
 
-小米 10 使用 ABL v2 Boot、配套 RootFS 和对应刷新率的 Umi 内核。其他平台按 [FnNAS 中文主文档](../../../../README.cn.md)选择。
+小米 10 使用 ABL v2 Boot、配套 RootFS 和对应刷新率的 Umi 内核。其他平台按 [FnNAS 中文主文档](../../../../../README.cn.md)选择。
 
 ## 当前状态
 
@@ -13,7 +13,7 @@
 | Umi 内核候选 | 本地编译包或 `Build Umi kernel` 附件 | 验证同一源码、Linux 提交和 profile |
 | 已发布 Umi 内核 | `umi-kernel-*` Release 的 `<6.18.x>-qualcomm-sm8250-xiaomi-umi-csot<60或90>.tar.gz` | 由 `renas -b xiaomi-umi kernel query/fetch` 选择 |
 | 原生 fnOS 镜像 | `native-local-debug`、`native-debug` 或 `native-acceptance` 输出 | 按随包 `FLASH.md` 写入并验收 |
-| 历史 Debian 包（已退役） | `misaka-link/umi-linux` 的 `v2026-09-27` | 仅外链，见 [legacy-debian.md](./legacy-debian.md) |
+| 历史 Debian 包（已退役） | `misaka-link/umi-linux` 的 `v2026-09-27` | 仅外链，见 [legacy-debian.md](legacy-debian.md) |
 
 ## 内核验收与提升
 
@@ -21,7 +21,7 @@
 
 验收 JSON 至少包含 `source_commit`、`linux_commit`、`profile`、`package_sha256`、`evidence_sha256`、`operator`、`tested_at`、`device: "xiaomi-umi"`、`scope: "kernel"` 和 `result: "pass"`。本地来源填写 `build_origin: "local"`，不填写 CI 运行字段；CI 来源填写整数 `run_id`、`run_attempt`。
 
-原生安装验收使用 `method: "native-fastboot-flash"`，并记录 `dtbo_index`、DTBO/Boot/RootFS 摘要、实际运行内核和 Fastboot 往返结果。保留 Android 的验收按 [RAM 探针](./ram-probe.md)执行。
+原生安装验收使用 `method: "native-fastboot-flash"`，并记录 `dtbo_index`、DTBO/Boot/RootFS 摘要、实际运行内核和 Fastboot 往返结果。保留 Android 的验收按 [RAM 探针](ram-probe.md)执行。
 
 提升本地编译包：
 
@@ -59,9 +59,9 @@ umi-kernel-6.18.x-csot<60或90>-<40位源码SHA>
 - 源码 SHA、Linux SHA、profile、包与镜像 SHA-256。
 - 构建和底包审计日志；使用 CI 时附 Run ID、Attempt 和实际结果。
 - `FLASH.md`、实际刷写范围、WebUI、存储、Fastboot 往返及已知未验收项。
-- 根目录 [LICENSE](../../../../LICENSE)、[NOTICE](../../../../NOTICE.md) 和对应源码义务。
+- 根目录 [LICENSE](../../../../../LICENSE)、[NOTICE](../../../../../NOTICE.md) 和对应源码义务。
 
-发布正文可使用 [RELEASE-NOTES 模板](./RELEASE-NOTES.md)。本地校验：
+发布正文可使用 [RELEASE-NOTES 模板](RELEASE-NOTES.md)。本地校验：
 
 ```bash
 cd out/umi-image
@@ -70,4 +70,4 @@ sha256sum -c SHA256SUMS
 
 ## 历史 Debian
 
-独立 Debian 适配已退役。外部历史发布见 [legacy-debian.md](./legacy-debian.md)。
+独立 Debian 适配已退役。外部历史发布见 [legacy-debian.md](legacy-debian.md)。

@@ -1,6 +1,6 @@
 # CSOT native display
 
-Release builds include native display by default. `CSOT_REFRESH=90` (default) and `60` select separate fixed-mode kernels at build time. The exact source trees used for each profile are checked into [`sources/`](../../../sources/), so clean builds need no network access for display code. The lab profile adds the separate `board-lab/` source snapshot. See the [Umi build guide](../../../../../../docs/qualcomm/sm8250/xiaomi-umi/build.md) and checked-in `sources/*/SOURCE.txt` notices.
+Release builds include native display by default. `CSOT_REFRESH=90` (default) and `60` select separate fixed-mode kernels at build time. The exact source trees used for each profile are checked into [`sources/`](../../../sources/), so clean builds need no network access for display code. The lab profile adds the separate `board-lab/` source snapshot. See the [Umi build guide](../../../docs/xiaomi-umi/build.md) and checked-in `sources/*/SOURCE.txt` notices.
 
 | Mode | Locked source revision | Hardware result |
 |---|---|---|
