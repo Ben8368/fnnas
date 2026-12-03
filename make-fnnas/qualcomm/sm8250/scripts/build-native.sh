@@ -72,6 +72,7 @@ if (( debug )); then
     fi
 else
     "$FNOS_PYTHON" -B "$scripts/kernel-release.py" fetch "$kernel" "$@"
+    package_record=promotion.json
     provenance=kernel-promotion.json
 fi
 if (( local_debug )); then
@@ -136,8 +137,8 @@ if [[ -n $media_venus_sha ]]; then
 fi
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"
-    install -m644 "$kernel/$package_record" "$staged/etc/umi-build/$provenance"
 fi
+install -m644 "$kernel/$package_record" "$staged/etc/umi-build/$provenance"
 if (( lineage )); then
     install -m644 "$scratch/lineage-dtbo.json" "$staged/etc/umi-build/lineage-dtbo.json"
 else
@@ -165,7 +166,7 @@ else
     cp -- "$staged/etc/umi-build/stock-dtbo.txt" "$result/"
 fi
 if (( ! debug )); then
-    cp -- "$kernel/promotion.json" "$result/$provenance"
+    cp -- "$kernel/$package_record" "$result/$provenance"
 fi
 install -m644 "$scripts/../docs/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$scripts/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"

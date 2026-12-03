@@ -70,6 +70,7 @@ PSTORE_UNIT = "/lib/systemd/system/systemd-pstore.service"
 DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-update-ukernel-ver",
                "etc/kernel/postinst.d/zz-update-grub", "etc/initramfs/post-update.d/99-uboot",
                "etc/initramfs/post-update.d/zz-update-uinitrd")
+OTA_TOOL = "usr/local/sbin/umi-ota"
 STAGING_MODES = {"/": 0o755, "/etc": 0o755, "/usr": 0o755, "/root": 0o700}
 
 BLUETOOTH_ADDRESS_FILE = "etc/umi-bluetooth-address"
@@ -432,6 +433,9 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
         if not path.is_file() or path.is_symlink():
             raise ValueError(f"Umi board file is missing from the board overlay: {name}")
         path.chmod(mode)
+    ota_tool = inside(root, Path(OTA_TOOL).parent) / "umi-ota"
+    replace_file(ota_tool, Path(__file__).with_name("umi-ota.py").read_text(encoding="utf-8"))
+    ota_tool.chmod(0o755)
     for name in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli"):
         dependency = inside(root, name)
         if not dependency.is_file() or not dependency.stat().st_mode & 0o111:
@@ -575,7 +579,7 @@ def verify(image, kernel, uuid):
                             or guest.statns(path)["st_mode"] & 0o7777 != mode
                             or guest.checksum("sha256", path) != sha256):
                         raise ValueError(f"RAID456 compatibility runtime mismatch: {name}")
-                for name, mode in (CONSOLE_FILES | NATIVE_SUPPORT_FILES).items():
+                for name, mode in (CONSOLE_FILES | NATIVE_SUPPORT_FILES | {OTA_TOOL: 0o755}).items():
                     if (guest.is_symlink(f"/{name}") or not guest.is_file(f"/{name}")
                             or (guest.statns(f"/{name}")["st_mode"] & 0o7777) != mode):
                         raise ValueError(f"Umi overlay file missing or wrong mode: {name}")
