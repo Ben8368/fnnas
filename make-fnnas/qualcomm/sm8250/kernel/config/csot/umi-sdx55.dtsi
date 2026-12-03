@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* The Android aliases for these live nodes point to disabled ABL sinks. */
+&{/soc@0/interrupt-controller@17a00000} {
+	msi-controller;
+	mbi-ranges = <864 32>;
+	mbi-alias = <0 0x17a10000>;
+};
+
+&{/soc@0/spmi@c440000} {
+	qcom,pmxprairie@8 {
+		compatible = "qcom,spmi-pmic";
+		reg = <8 0>;
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		umi_sdx55_power: modem-power@800 {
+			compatible = "xiaomi,umi-sdx55-power";
+			reg = <0x800 0x100>;
+			ap2mdm-status-gpios = <&fnos_live_tlmm 56 0>;
+			regulator-name = "sdx55-power";
+		};
+	};
+};
+
+&{/soc@0/pcie@1c10000} {
+	vddpe-3v3-supply = <&umi_sdx55_power>;
+	msi-parent = <&{/soc@0/interrupt-controller@17a00000}>;
+	/* PCI requester-ID maps use one stream-ID cell per entry. */
+	iommu-map = <0x000 &{/soc@0/iommu@15000000} 0x1d00 1>,
+		    <0x100 &{/soc@0/iommu@15000000} 0x1d01 1>;
+	pinctrl-0 = <&{/soc@0/pinctrl@f100000/pcie2-default-state}
+		     &umi_mdm2ap_default &umi_ap2mdm_default>;
+	xiaomi,flashless-sdx55;
+	status = "okay";
+};
+
+&{/soc@0/phy@1c16000} {
+	vdda-phy-supply = <&vreg_l5a_0p88>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+};
+
+&fnos_live_tlmm {
+	umi_mdm2ap_default: umi-mdm2ap-state {
+		pins = "gpio1", "gpio3";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	umi_ap2mdm_default: umi-ap2mdm-state {
+		pins = "gpio56", "gpio57";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-disable;
+	};
+
+	umi-ap2mdm-errfatal-hog {
+		gpio-hog;
+		gpios = <57 0>;
+		output-low;
+		line-name = "ap2mdm-errfatal";
+	};
+};

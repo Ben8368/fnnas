@@ -55,6 +55,8 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 | 原生 fnOS 用户态 | 完整包刷写、WebUI、存储与重启恢复已有真机记录 |
 | OTA | 仅观察到 `1.1.31 → 1.2.1202` 混合包后继续启动 Umi 内核；其他组合另验 |
 | 实验内核 `lab-60` / `lab-90` | PD/PPS/NFC 已集成，目标 fnOS 上仍需分别验收 |
+| 原生 `csot-90-touch` 本地候选 | ST FTS 驱动和多点输入路径已接入，触摸事件、显示兼容与恢复待真机验证 |
+| 原生 `csot-90-audio` 本地候选 | 双扬声器及内置双麦的驱动与 ALSA 路由已接入，播放、录音和恢复待真机验证 |
 
 细节见 [发布状态](./release.md)、[原生 OTA](./native-ota.md)、[实验配置](../../../../make-fnnas/qualcomm/sm8250/kernel/config/csot/README.md)。
 
@@ -93,9 +95,10 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 
 | 能力 | 原因 |
 |---|---|
-| **蜂窝基带（通话 / 短信 / 流量）** | 未启用，**基带分区严禁擦除** |
-| **触摸屏** | 当前显示构建未接入触摸驱动 |
-| **摄像头 / 指纹 / 红外 / 音频** | 当前未启用 |
+| **蜂窝基带** | `csot-90-touch-audio-lte` 候选已接入 SDX55M 启动和 IPv4 LTE 数据会话，待真机验收。通话、短信、5G 无验收记录。**基带分区严禁擦除** |
+| **触摸屏** | 默认未启用；ST FTS 已接入 `csot-90-touch` 及整合候选，待真机验证 |
+| **摄像头 / 指纹 / 红外** | 当前未启用 |
+| **板载音频** | 默认未启用；双扬声器和内置双麦已接入 `csot-90-audio` 及整合候选 |
 | **NFC** | 仅集成在可选实验内核，默认发布配置未启用 |
 | **USB Host（外接硬盘 / 键鼠）** | 原生 CSOT 配置使用 Type-C 自动切换 USB 2.0 角色。原生 NCM/ACM 服务随设备控制器启停。外接盘读取和切回 NCM/ACM 仍待真机往返验收。见 [USB 验收步骤](../../../../make-fnnas/qualcomm/sm8250/docs/flash-acceptance.md#usb-host-与设备模式往返)。 |
 | **休眠 / 深度待机** | 主动 mask `sleep/suspend` 与关闭 WiFi 省电，保障 NAS/服务器 7×24 在线 |

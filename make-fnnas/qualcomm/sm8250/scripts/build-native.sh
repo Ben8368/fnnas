@@ -108,6 +108,15 @@ rm -- "$scratch/rootfs.tar"
 uuid=$(uuidgen -r | tr '[:upper:]' '[:lower:]')
 bash "$scripts/apply-files.sh" "$staged"
 native_packages=()
+if (( local_debug )); then
+    local_profile=$("$FNOS_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["profile"])' "$kernel/$package_record")
+    case $local_profile in
+        csot-90-audio|csot-90-touch-audio) native_packages+=(--audio) ;;
+        csot-90-touch-audio-lte)
+            bash "$scripts/../userspace/modem/build.sh" "$scratch/modem-bin"
+            native_packages+=(--audio --modem-bin "$scratch/modem-bin") ;;
+    esac
+fi
 if [[ -n ${UMI_RAID_GLIBC_DEB:-} ]]; then
     native_packages+=(--raid-glibc "$(realpath -e -- "$UMI_RAID_GLIBC_DEB")")
 fi

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build a Umi kernel package on a disposable Ubuntu runner.
 set -euo pipefail
-profile=${1:?release, csot-60 or csot-90}
-case $profile in release|csot-60|csot-90|lab-60|lab-90) ;; *) exit 2 ;; esac
+profile=${1:?specify a Umi kernel profile}
+case $profile in release|csot-60|csot-90|csot-90-touch|csot-90-audio|csot-90-touch-audio|csot-90-touch-audio-lte|lab-60|lab-90) ;; *) exit 2 ;; esac
 work=$(realpath -m -- "${2:?new native work directory}")
 mkdir -- "$work"
 mkdir "$work/evidence"
@@ -21,10 +21,15 @@ else
     fetch() { curl --fail --location --retry 4 --retry-all-errors -o "$work/$1" "$release/$1"; }
 fi
 git rev-parse HEAD > "$work/evidence/project.sha"
+printf '%s\n' "$profile" > "$work/evidence/profile"
 aarch64-linux-gnu-gcc --version
-unset CSOT_REFRESH CSOT_LAB
+unset CSOT_REFRESH CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
 case $profile in
     release) export CSOT_REFRESH=60 ;;
+    csot-90-touch) export CSOT_REFRESH=90 CSOT_TOUCH=st-fts ;;
+    csot-90-audio) export CSOT_REFRESH=90 CSOT_AUDIO=1 ;;
+    csot-90-touch-audio) export CSOT_REFRESH=90 CSOT_TOUCH=st-fts CSOT_AUDIO=1 ;;
+    csot-90-touch-audio-lte) export CSOT_REFRESH=90 CSOT_TOUCH=st-fts CSOT_AUDIO=1 CSOT_MODEM=1 ;;
     *) export CSOT_REFRESH=${profile#*-} ;;
 esac
 fetch "$boot"
@@ -34,7 +39,12 @@ fi
 # The project builders verify source revisions and baseline SHA-256 before use.
 UMI_PATCH_MANIFEST="$work/evidence/armbian-patches.tsv" bash rekernel -b xiaomi-umi "$work/$boot" "$work/kernel"
 kernel_out=$work/kernel/kernel-out
-if [[ $profile == lab-* ]]; then kernel_out=$work/kernel/csot-out; fi
+if [[ $profile == lab-* ]]; then
+    kernel_out=$work/kernel/csot-out
+fi
+install -m644 "$kernel_out/touch-profile" "$work/evidence/touch-profile"
+install -m644 "$kernel_out/audio-profile" "$work/evidence/audio-profile"
+install -m644 "$kernel_out/modem-profile" "$work/evidence/modem-profile"
 install -m644 "$kernel_out/kernel-source.tsv" "$work/evidence/kernel-source.tsv"
 if [[ -f $work/kernel/trim-patches.tsv ]]; then
     install -m644 "$work/kernel/trim-patches.tsv" "$work/evidence/trim-patches.tsv"

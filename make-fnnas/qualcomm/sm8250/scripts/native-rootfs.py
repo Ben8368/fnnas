@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Configure a pinned, extracted fnOS staging tree and check a built image."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -16,6 +18,12 @@ from base_image import digest, mounted, open_disk, inventory
 
 
 QCA6390_FIRMWARE = {"qca/htbtfw20.tlv", "qca/htnv20.bin"}
+UMI_ADSP_PREFIX = "qcom/sm8250/xiaomi/umi/adsp"
+UMI_ADSP = UMI_ADSP_PREFIX + ".mdt"
+AUDIO_UCM_FILES = {
+    "card.conf": "usr/share/alsa/ucm2/conf.d/sm8250/Xiaomi Mi 10.conf",
+    "HiFi.conf": "usr/share/alsa/ucm2/Xiaomi/umi/HiFi.conf",
+}
 VENUS_FIRMWARE = "qcom/sm8250/xiaomi/elish/venus.mbn"
 REQUIRED_FIRMWARE = QCA6390_FIRMWARE | {
     "qcom/sm8250/a650_zap.mbn", "qcom/a650_gmu.bin", "qcom/a650_sqe.fw", VENUS_FIRMWARE,
@@ -247,7 +255,89 @@ def remove_path(path):
         raise ValueError(f"Unexpected special file: {path}")
 
 
-def install_firmware(root, filename, expected):
+def check_audio_firmware(archive, entries):
+    header = entries.get(UMI_ADSP)
+    if header is None or not 52 <= header.size <= 1024 * 1024:
+        raise ValueError(f"Audio profile requires stock Umi firmware at {UMI_ADSP}")
+    with archive.extractfile(header) as stream:
+        image = stream.read()
+    if image[:6] != b"\x7fELF\x01\x01":
+        raise ValueError("Invalid Umi ADSP ELF32 metadata")
+    table, = struct.unpack_from("<I", image, 28)
+    entry_size, count = struct.unpack_from("<HH", image, 42)
+    if table < 52 or entry_size != 32 or not 1 < count <= 100 or table + count * entry_size > len(image):
+        raise ValueError("Invalid Umi ADSP segment table")
+    segments = list(struct.iter_unpack("<8I", image[table:table + count * entry_size]))
+    split = any(length and offset + length > len(image) for _, offset, _, _, length, _, _, _ in segments)
+    loadable = 0
+    for index, (kind, _, _, _, size, memory, flags, _) in enumerate(segments):
+        if kind != 1 or (flags & (7 << 24)) == (2 << 24) or not size:
+            continue
+        loadable += 1
+        if size > memory:
+            raise ValueError(f"Invalid Umi ADSP segment size at index {index}")
+        if split:
+            path = f"{UMI_ADSP_PREFIX}.b{index:02}"
+            if path not in entries or entries[path].size != size:
+                raise ValueError(f"Missing or truncated Umi ADSP firmware segment {path}")
+    if not loadable:
+        raise ValueError("Umi ADSP metadata has no loadable firmware")
+
+
+def install_audio_ucm(root):
+    source = Path(__file__).resolve().parent.parent / "userspace/audio"
+    for filename, target in AUDIO_UCM_FILES.items():
+        path = inside(root, target)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        replace_file(path, (source / filename).read_text())
+
+
+UMI_MODEM_FW = "qcom/sdx55m"
+UMI_MODEM_IMAGES = frozenset(f"{UMI_MODEM_FW}/{name}" for name in (
+    "apps.mbn", "qdsp6sw.mbn", "sbl1.mbn", "aop.mbn", "tz.mbn", "acdb.mbn",
+    "hyp.mbn", "mdmddr.mbn", "multi_image_qti.mbn", "multi_image.mbn",
+    "xbl_cfg.elf", "apdp.mbn", "devcfg.mbn", "sec.elf",
+))
+UMI_MODEM_TFTP = f"{UMI_MODEM_FW}/tftp/modem_pr/"
+UMI_MODEM_UNITS = ("umi-modem.service", "umi-modem-tftp.service", "umi-modem-data.service")
+UMI_MODEM_LIBEXEC = "usr/libexec/umi-modem"
+UMI_MODEM_EXES = ("mi10-mdm", "mi10-qmi", "tqftpserv", "umi-modem-start", "umi-modem-data", "umi-modem-data-up")
+UMI_MODEM_LICENSES = {
+    "qrtr/LICENSE": "usr/share/doc/umi-modem/qrtr-LICENSE",
+    "tqftpserv/LICENSE": "usr/share/doc/umi-modem/tqftpserv-LICENSE",
+}
+
+
+def check_modem_firmware(names):
+    missing = UMI_MODEM_IMAGES - names
+    if missing or not all(any(name.startswith(UMI_MODEM_TFTP + subdir + "/") for name in names)
+                          for subdir in ("so", "mcfg")):
+        raise ValueError(f"Incomplete stock Umi SDX55M firmware or carrier configs: {sorted(missing)}")
+
+
+def install_modem(root, binaries):
+    source = Path(__file__).resolve().parent.parent / "userspace/modem"
+    files = {}
+    for filename in UMI_MODEM_EXES:
+        files[f"{UMI_MODEM_LIBEXEC}/{filename}"] = (binaries if filename in UMI_MODEM_EXES[:3] else source, filename, 0o755)
+    for filename in UMI_MODEM_UNITS:
+        files[f"usr/lib/systemd/system/{filename}"] = (source, filename, 0o644)
+    for name, dest in UMI_MODEM_LICENSES.items():
+        files[dest] = (source, name, 0o644)
+    hashes = {}
+    for name, (directory, filename, mode) in sorted(files.items()):
+        dest = inside(root, name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists() or dest.is_symlink():
+            raise ValueError(f"Unexpected existing Umi modem file: {name}")
+        with dest.open("xb") as stream:
+            stream.write((directory / filename).read_bytes())
+        dest.chmod(mode)
+        hashes[name] = digest(dest, "sha256")
+    replace_file(inside(root, "etc/umi-build/modem.json"), json.dumps(hashes, indent=2) + "\n")
+
+
+def install_firmware(root, filename, expected, audio=False, modem=False):
     if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest(filename, "sha256") != expected:
         raise ValueError("Firmware archive does not match the supplied SHA-256")
     with tarfile.open(filename, "r:*") as archive:
@@ -267,6 +357,10 @@ def install_firmware(root, filename, expected):
             entries[str(path)] = member
         if not REQUIRED_FIRMWARE <= entries.keys():
             raise ValueError(f"Firmware bundle missing {sorted(REQUIRED_FIRMWARE - entries.keys())}")
+        if audio:
+            check_audio_firmware(archive, entries)
+        if modem:
+            check_modem_firmware(entries.keys())
         manifest = {}
         firmware = inside(root, "usr/lib/firmware")
         for name, member in sorted(entries.items()):
@@ -370,7 +464,7 @@ def install_bluez(root, archive):
             "files": {name: digest(inside(root, name), "sha256") for name in BLUEZ_FILES}}
 
 
-def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, bluez_deb=None):
+def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, bluez_deb=None, audio=False, modem_bin=None):
     address = inside(root, BLUETOOTH_ADDRESS_FILE)
     if address.is_symlink() or address.exists():
         raise ValueError("Device-specific Bluetooth address file is present in the staging image")
@@ -475,7 +569,11 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
         path = inside(root, name)
         if not path.is_file() or not path.stat().st_mode & 0o111:
             raise ValueError(f"Missing executable Umi userspace dependency: {name}")
-    install_firmware(root, firmware, firmware_sha256)
+    install_firmware(root, firmware, firmware_sha256, audio, modem_bin is not None)
+    if modem_bin is not None:
+        install_modem(root, modem_bin)
+    if audio:
+        install_audio_ucm(root)
     install_raid_glibc(root, raid_glibc)
     bluez = install_bluez(root, bluez_deb)
     policy = {"root_uuid": uuid, "removed_donor_module_versions": info["rootfs"]["kernel_module_versions"],
@@ -492,6 +590,10 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
 
 def verify(image, kernel, uuid):
     release = (kernel / "include/config/kernel.release").read_text().strip()
+    local_build = kernel / "local-build.json"
+    profile = json.loads(local_build.read_text())["profile"] if local_build.is_file() else None
+    modem = profile == "csot-90-touch-audio-lte"
+    audio = modem or profile in {"csot-90-audio", "csot-90-touch-audio"}
     with tempfile.TemporaryDirectory(prefix="umi-module-audit-") as scratch:
         archive_path = Path(scratch) / "modules.tar"
         root = Path(scratch) / "modules"
@@ -523,6 +625,26 @@ def verify(image, kernel, uuid):
                 firmware = json.loads(guest.cat("/etc/umi-build/firmware.json"))["files"]
                 if not REQUIRED_FIRMWARE <= firmware.keys():
                     raise ValueError("Incomplete on-image firmware manifest")
+                if modem:
+                    check_modem_firmware(firmware.keys())
+                    hashes = json.loads(guest.cat("/etc/umi-build/modem.json"))
+                    expected_paths = {f"{UMI_MODEM_LIBEXEC}/{name}" for name in UMI_MODEM_EXES} | {
+                        f"usr/lib/systemd/system/{unit}" for unit in UMI_MODEM_UNITS
+                    } | set(UMI_MODEM_LICENSES.values())
+                    if hashes.keys() != expected_paths or any(
+                            guest.is_symlink(f"/{name}") or guest.checksum("sha256", f"/{name}") != sha
+                            for name, sha in hashes.items()):
+                        raise ValueError("Umi LTE runtime bytes mismatch")
+                    print("Verified Umi LTE runtime configuration and binaries")
+                if audio:
+                    if UMI_ADSP not in firmware:
+                        raise ValueError("Missing on-image stock Umi ADSP firmware")
+                    ucm_dir = Path(__file__).resolve().parent.parent / "userspace/audio"
+                    for filename, name in AUDIO_UCM_FILES.items():
+                        expected = hashlib.sha256((ucm_dir / filename).read_text().encode("utf-8")).hexdigest()
+                        if guest.is_symlink(f"/{name}") or guest.checksum("sha256", f"/{name}") != expected:
+                            raise ValueError(f"On-image audio configuration mismatch: {name}")
+                    print("Verified Umi ALSA UCM configuration")
                 for name, sha256 in sorted(firmware.items()):
                     path = f"/usr/lib/firmware/{name}"
                     if guest.is_symlink(path) or guest.checksum("sha256", path) != sha256:
@@ -621,6 +743,8 @@ if __name__ == "__main__":
     stage.add_argument("uuid")
     stage.add_argument("--raid-glibc", type=Path, help="use a cached copy of the pinned Debian ARM64 archive")
     stage.add_argument("--bluez-deb", type=Path, help="use a cached copy of the pinned BlueZ ARM64 archive")
+    stage.add_argument("--audio", action="store_true", help="install ALSA UCM for the local Umi audio profile")
+    stage.add_argument("--modem-bin", type=Path, help="install the LTE userspace from a local ARM64 build")
     check = commands.add_parser("verify")
     check.add_argument("image", type=Path)
     check.add_argument("kernel", type=Path)
@@ -633,7 +757,8 @@ if __name__ == "__main__":
             root = args.root.resolve(strict=True)
             if root == Path("/"):
                 raise ValueError("use a dedicated staging directory")
-            prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid, args.raid_glibc, args.bluez_deb)
+            prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid,
+                    args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin)
         else:
             verify(args.image, args.kernel, args.uuid)
     except (OSError, KeyError, ValueError, RuntimeError, StopIteration, subprocess.CalledProcessError, tarfile.TarError) as error:

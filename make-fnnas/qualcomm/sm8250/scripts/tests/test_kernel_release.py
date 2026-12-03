@@ -127,7 +127,60 @@ class KernelReleaseTests(unittest.TestCase):
             (modules / module).parent.mkdir(parents=True)
             (modules / module).touch()
             info = asset(version, rate)
-            kernel_release.pack(kernel, modules, root, "csot-90", "f" * 40)
+            p = kernel_release
+            with self.assertRaisesRegex(ValueError, "Build profile"):
+                p.pack(kernel, modules, root, "csot-90-touch", "f" * 40)
+            (kernel / "touch-profile").write_text("st-fts\n")
+            with self.assertRaisesRegex(ValueError, "Build profile"):
+                p.pack(kernel, modules, root, "csot-90", "f" * 40)
+            touch = root / "touch"
+            touch.mkdir()
+            p.pack(kernel, modules, touch, "csot-90-touch", "f" * 40)
+            candidate = touch / info["name"]
+            local_touch = SimpleNamespace(output=root / "local-touch", local_package=candidate,
+                                          source="f" * 40, linux_commit="a" * 40,
+                                          profile="csot-90", package_sha256=p.sha256(candidate))
+            with self.assertRaisesRegex(ValueError, "provenance do not match"):
+                p.fetch_local(local_touch)
+            local_touch.profile = "csot-90-touch"
+            p.fetch_local(local_touch)
+            self.assertEqual(json.loads((local_touch.output / "local-build.json").read_text())["profile"],
+                             "csot-90-touch")
+            (kernel / "touch-profile").write_text("off\n")
+            with self.assertRaisesRegex(ValueError, "Build profile"):
+                p.pack(kernel, modules, root, "csot-90-audio", "f" * 40)
+            (kernel / "audio-profile").write_text("1\n")
+            with self.assertRaisesRegex(ValueError, "Build profile"):
+                p.pack(kernel, modules, root, "csot-90", "f" * 40)
+            audio = root / "audio"
+            audio.mkdir()
+            p.pack(kernel, modules, audio, "csot-90-audio", "f" * 40)
+            candidate = audio / info["name"]
+            local_audio = SimpleNamespace(output=root / "local-audio", local_package=candidate,
+                                          source="f" * 40, linux_commit="a" * 40,
+                                          profile="csot-90", package_sha256=p.sha256(candidate))
+            with self.assertRaisesRegex(ValueError, "provenance do not match"):
+                p.fetch_local(local_audio)
+            local_audio.profile = "csot-90-audio"
+            p.fetch_local(local_audio)
+            self.assertEqual(json.loads((local_audio.output / "local-build.json").read_text())["profile"],
+                             "csot-90-audio")
+            combined = root / "combined"
+            combined.mkdir()
+            with self.assertRaisesRegex(ValueError, "Build profile"):
+                p.pack(kernel, modules, combined, "csot-90-touch-audio", "f" * 40)
+            (kernel / "touch-profile").write_text("st-fts\n")
+            p.pack(kernel, modules, combined, "csot-90-touch-audio", "f" * 40)
+            candidate = combined / info["name"]
+            local_combined = SimpleNamespace(output=root / "local-combined", local_package=candidate,
+                                             source="f" * 40, linux_commit="a" * 40,
+                                             profile="csot-90-touch-audio", package_sha256=p.sha256(candidate))
+            p.fetch_local(local_combined)
+            self.assertEqual(json.loads((local_combined.output / "local-build.json").read_text())["profile"],
+                             "csot-90-touch-audio")
+            (kernel / "touch-profile").write_text("off\n")
+            (kernel / "audio-profile").write_text("0\n")
+            p.pack(kernel, modules, root, "csot-90", "f" * 40)
             provenance = {"source_commit": "f" * 40, "version": version, "profile": "csot-90",
                           "linux_commit": "a" * 40, "patches_sha256": kernel_release.sha256(kernel / "armbian-patches.tsv")}
             tag = kernel_release.tag_for(version, rate, "f" * 40)

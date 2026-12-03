@@ -1,0 +1,16 @@
+[Unit]
+Description=Xiaomi Mi 10 SDX55M firmware and volatile EFS
+Requires=umi-modem-tftp.service
+After=umi-modem-tftp.service systemd-udev-trigger.service
+BindsTo=umi-modem-tftp.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/umi-modem/umi-modem-start
+RuntimeDirectory=umi-modem
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+LimitFSIZE=33554432

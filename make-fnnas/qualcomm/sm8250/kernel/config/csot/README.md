@@ -37,3 +37,63 @@ There was a brief black interval before the native console became visible. Physi
 **NFC:** SN100T on I²C1 `0x28`, using Linux NFC/NCI (no `/dev/nq-nci`). The source device discovered a physical MIFARE card, closed and reopened (`2026-11-19-umi-nfc-init-retry.md`). Keep shared VEN asserted on close; no eSE/MIFARE-key operations, NDEF or suspend/wakeup claim.
 
 **横屏启动日志（CSOT 60/90 Hz）**使用逆时针 90° 和 16×32 字体。用 `cat /proc/cmdline` 核对 `fbcon=font:TER16x32,rotate:3`，用 `cat /sys/class/graphics/fbcon/rotate` 确认当前旋转为 `3`。
+
+### ST FTS touchscreen
+
+The experimental local `csot-90-touch` profile adds an ST input driver to the native 90 Hz build. Touch reporting and display coexistence have not been verified on this implementation. The reference project reports that a single scan-on command may not produce events, while a scan off/on sequence has also caused a black display on its device. Both require investigation on the target.
+It uses controller firmware already on the device and handles multitouch
+coordinates without a firmware upload, flash commands, or a desktop payload.
+The profile targets the CSOT panel with the ST FTS controller. Use it with the
+usual `renas -b xiaomi-umi native ... --local-package ... --profile csot-90-touch`
+assembly command and the package's Source SHA, Linux SHA and SHA-256. The
+controlled release tool accepts the candidate through `fetch-local`.
+
+```bash
+UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
+  bash make-fnnas/qualcomm/sm8250/scripts/ci-build.sh csot-90-touch "$NEW_WORK"
+```
+
+After authorized hardware installation, test `evtest` on `Umi ST FTS Touchscreen`
+with single/multiple fingers, all edges, and sleep/resume. Confirm that the
+screen stays lit during touch initialization and that taps still register after
+ten minutes. Controller variants requiring new calibration data still need
+hardware investigation.
+
+The OTA provenance checker currently does not recognize csot-90-touch; OTA
+verification and support for this local candidate remain pending.
+
+### Internal audio
+
+`csot-90-audio` is a separate local native candidate for the CSOT board. It
+adds ADSP, stereo CS35L41 playback (top left, bottom right) and WCD9380
+stereo microphone capture. USB-C analog headset support is not included.
+
+Build with `ci-build.sh csot-90-audio`. Assemble via `renas -b xiaomi-umi
+native ... --local-package ... --profile csot-90-audio`. The SHA-256-pinned
+firmware tar must include stock Umi `adsp.mdt` and its required `adsp.bNN`
+segments under `qcom/sm8250/xiaomi/umi/`, in addition to the normal firmware.
+The assembler installs ALSA UCM only for this profile. Keep the firmware and
+any image containing it local. No modem or EFS writes are needed.
+
+After authorized installation and stock DTBO preflight, check ADSP and ALSA
+card probe, low-volume left/right playback, separate microphone channels,
+and playback/capture after suspend. OTA is not qualified.
+
+## Integrated touch, audio and LTE candidate
+
+`csot-90-touch-audio-lte` combines ST FTS touch, internal audio and SDX55M
+IPv4 LTE on the CSOT 90 Hz native kernel. Build and assemble using the same
+local package flow and select this exact profile. The digest-pinned input
+archive must include the ADSP firmware and the stock SDX55M files under
+`qcom/sdx55m/`. Place the stock `image/modem_pr` under
+`qcom/sdx55m/tftp/modem_pr/`. Kernel configuration keeps the base PCI entries
+for other devices. The modem server reads EFS from the same device's UFS
+partitions and stores replies under its private `/run` directory.
+
+Start `umi-modem-data.service` to test the LTE session. This starts the QRTR
+TFTP and Sahara services first. The LTE interface is `umiwwan0` and uses
+IPv4 with fallback route metric 2500. A carrier-specific APN can be set as
+`UMI_MODEM_APN` in `/etc/umi-modem-data.conf`. The services are installed
+without boot enablement. Verify registration and traffic over LTE with a SIM,
+then verify Wi-Fi and USB NCM reachability and repeat after a cold reboot.
+Voice, SMS and 5G are outside the tested reference path.

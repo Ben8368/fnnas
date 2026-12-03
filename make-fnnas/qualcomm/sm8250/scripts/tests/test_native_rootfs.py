@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import tarfile
 import runpy
@@ -211,6 +212,43 @@ class NativeRootfsTests(unittest.TestCase):
                         archive.addfile(member, io.BytesIO(b"abc"))
                 with self.assertRaisesRegex(ValueError, error):
                     native.install_firmware(root, firmware, native.digest(firmware, "sha256"))
+
+    def test_audio_firmware_requires_stock_mdt_and_complete_split_segments(self):
+        header = bytearray(52 + 2 * 32)
+        header[:6] = b"\x7fELF\x01\x01"
+        struct.pack_into("<I", header, 28, 52)
+        struct.pack_into("<HH", header, 42, 32, 2)
+        struct.pack_into("<8I", header, 52 + 32, 1, 4096, 0, 0, 8, 16, 0, 0)
+        blob = {path: b"base" for path in native.REQUIRED_FIRMWARE}
+        for mdt, segment, error in (
+            (None, None, "requires stock Umi firmware"),
+            (b"bad!" * 20, None, "Invalid Umi ADSP ELF32"),
+            (header, None, "Missing or truncated"),
+            (header, b"1234", "Missing or truncated"),
+            (header, b"12345678", None),
+        ):
+            with self.subTest(error=error, segment=segment), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "etc").mkdir()
+                archive_path = root / "firmware.tar"
+                assets = dict(blob)
+                if mdt:
+                    assets[native.UMI_ADSP] = mdt
+                if segment:
+                    assets[native.UMI_ADSP_PREFIX + ".b01"] = segment
+                with tarfile.open(archive_path, "w") as archive:
+                    for path, data in assets.items():
+                        member = tarfile.TarInfo(path)
+                        member.size = len(data)
+                        archive.addfile(member, io.BytesIO(data))
+                sha256 = native.digest(archive_path, "sha256")
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        native.install_firmware(root, archive_path, sha256, audio=True)
+                    self.assertFalse((root / "usr/lib/firmware").exists())
+                else:
+                    native.install_firmware(root, archive_path, sha256, audio=True)
+                    self.assertEqual((root / "usr/lib/firmware" / native.UMI_ADSP).read_bytes(), header)
 
     def test_untrusted_firmware_member_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

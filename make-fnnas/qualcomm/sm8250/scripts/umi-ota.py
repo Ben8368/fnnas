@@ -167,6 +167,9 @@ def kernel_identity(release):
     data = read_json(records[0])
     profile = data["profile"]
     rates = {"release": "60", "csot-60": "60", "csot-90": "90"}
+    if records[0].name == "kernel-local-build.json":
+        rates.update(dict.fromkeys(("csot-90-touch", "csot-90-audio", "csot-90-touch-audio",
+                                    "csot-90-touch-audio-lte"), "90"))
     require(profile in rates and HASH.fullmatch(data["package_sha256"])
             and all(COMMIT.fullmatch(data[key]) for key in ("source_commit", "linux_commit"))
             and release == f"{data['version']}-csot{rates[profile]}-sm8250",
@@ -259,6 +262,19 @@ def snapshot(backup):
         file_inventory(path, protected)
         require(protected[str(path)].get("sha256") == expected, f"Umi firmware changed: {name}")
     identity["files_sha256"] = kernel_files_digest(protected, release, firmware)
+    if identity["profile"] in {"csot-90-audio", "csot-90-touch-audio", "csot-90-touch-audio-lte"}:
+        file_inventory(Path("/usr/share/alsa/ucm2/conf.d/sm8250/Xiaomi Mi 10.conf"), protected)
+        file_inventory(Path("/usr/share/alsa/ucm2/Xiaomi/umi/HiFi.conf"), protected)
+    if identity["profile"] == "csot-90-touch-audio-lte":
+        modem = read_json(BUILD / "modem.json")
+        require(bool(modem), "Empty Umi modem runtime manifest")
+        for name, expected in modem.items():
+            relative = PurePosixPath(name)
+            require(relative.parts[:1] == ("usr",) and ".." not in relative.parts,
+                    f"Invalid Umi modem runtime path: {name}")
+            path = Path("/") / relative
+            file_inventory(path, protected)
+            require(protected[str(path)].get("sha256") == expected, f"Umi modem runtime changed: {name}")
     for path in OBSERVED:
         file_inventory(path, observed, missing_ok=True)
     resize_safe = resize_is_protected()

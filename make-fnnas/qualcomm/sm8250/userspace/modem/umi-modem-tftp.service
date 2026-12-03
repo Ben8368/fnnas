@@ -1,0 +1,18 @@
+[Unit]
+Description=Xiaomi Mi 10 SDX55M QRTR TFTP v3
+ConditionKernelCommandLine=!systemd.unit=rescue.target
+
+[Service]
+Type=simple
+ExecStartPre=/sbin/modprobe qrtr
+ExecStart=/usr/libexec/umi-modem/tqftpserv
+RuntimeDirectory=umi-modem-tftp
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_QIPCRTR
+LimitFSIZE=16777216
+LimitNOFILE=256
