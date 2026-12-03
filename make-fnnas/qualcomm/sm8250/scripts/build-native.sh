@@ -169,9 +169,11 @@ if (( ! debug )); then
 fi
 install -m644 "$scripts/../docs/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$scripts/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"
+install -m644 "$scripts/check-umi-usb.py" "$result/check-umi-usb.py"
 cp -- "$staged/etc/umi-build/"*.json "$result/"
 mv -- "$report" "$result/base-audit"
-checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
+checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh check-umi-usb.py
+    "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
 if [[ -n $media_venus_sha ]]; then
     cp -- "$media_build_log" "$result/mediasrv-venus-build.log"
     checksum_files+=(mediasrv-venus-build.log mediasrv-venus.json)

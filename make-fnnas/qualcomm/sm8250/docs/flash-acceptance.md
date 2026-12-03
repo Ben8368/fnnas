@@ -41,6 +41,23 @@ fastboot -s "$SERIAL" flash dtbo dtbo.img &&
 
 PowerShell 可逐步执行相同命令（用 `$serial` 保存序列号）；每次检查 `$LASTEXITCODE`、全部分片的写入结果和 Fastboot 日志，任何失败立即停止。记录目标序列号、前置检查、各分区摘要、各分片写入结果及重启结果。旧的显式读回调试包只有 `stock-dtbo.txt`，不是默认完整包；仅在另行核对同机已安装摘要与活动索引后保留现有 DTBO，跳过写 `dtbo` 的步骤。RAM 探针保留给需要它的独立诊断。
 
+## USB Host 与设备模式往返
+
+原生 CSOT 发布配置通过 PM8150B Type-C 协商自动切换数据角色。先通过 Wi-Fi 建立独立管理会话，再用同一次开机验收以下三个阶段。运行命令前把 `check-umi-usb.py` 从原生镜像包或仓库的 `scripts/` 目录复制到 Umi 的管理会话工作目录。
+
+1. 把 Umi 接到电脑上。确认电脑能访问 `http://172.16.42.1:5666` 并收到完整的 `UMI_BOOTLOG/1` 帧。保存第一次采样。
+2. 拔开电脑，插上标准 OTG 转接头和一块可用于验收的外接盘。用 `lsblk -S -o NAME,TRAN,MODEL` 确认选中的整盘，把 `/dev/disk/by-id/` 下对应的整盘路径赋给 `USB_DISK`，再读 1 MiB。保存实际驱动和 Type-C 供电角色。
+3. 完成磁盘操作并卸载外接盘，拔掉 OTG，重新接上电脑。确认 NCM 可以访问 WebUI，ACM 再次收到完整启动摘要，并核对三个报告的 boot ID 一致。
+
+```bash
+set -o pipefail
+python3 check-umi-usb.py device | tee usb-before.json
+sudo python3 check-umi-usb.py host "$USB_DISK" | tee usb-host.json
+python3 check-umi-usb.py device | tee usb-after.json
+```
+
+USB 设备控制器在切回设备模式时重新触发 NCM 和 ACM 服务。保留 USB 角色、外接盘驱动、读取结果和电脑端 WebUI/ACM 记录。另行记录供电 hub、Host 与充电并行、U 盘写入和 fnOS 建卷的验收结果。
+
 ## 验收 fnOS
 
 - **内核日志。** 冻结音频的发布 DTB 不应再探测 `/audio-codec` 或两颗 CS35L41，journal 中不应出现 `supply VA not found`、`Subsystem ID not found` 或 `mbhc-buttons-vthreshold-microvolt`。PCIe 主机应在链路训练前打印 `early WLAN power-on: pwrseq_power_on -> 0`，随后 ath11k 端点正常枚举；若该行是 `pwrseq unavailable`，记录完整原因并确认 `Device not found` 是否随之消失。`ufshcd-qcom ... vdd-hba-supply` 仍是信息级提示，不据此判定 UFS 失败。

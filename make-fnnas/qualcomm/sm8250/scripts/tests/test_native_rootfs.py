@@ -128,8 +128,15 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual((root / "etc/systemd/system/resize-rootfs.service").readlink(), Path("/dev/null"))
             self.assertIn("ConditionPathExists=!/etc/umi-build/rootfs-policy.json",
                           (root / native.DONOR_RESIZE_GUARD).read_text().splitlines())
-            self.assertEqual((root / "etc/systemd/system/multi-user.target.wants/umi-usb-acm.service").readlink(),
-                             Path("/usr/lib/systemd/system/umi-usb-acm.service"))
+            self.assertFalse((root / native.NATIVE_WANTS / native.USB_ACM_UNIT).is_symlink())
+            self.assertTrue((root / native.USB_ACM_RULE).is_file())
+            usb_unit = (root / "usr/lib/systemd/system/umi-usb-acm.service").read_text()
+            self.assertIn("BindsTo=sys-class-udc-a600000.usb.device", usb_unit)
+            self.assertIn("After=systemd-modules-load.service sys-kernel-config.mount "
+                          "sys-class-udc-a600000.usb.device", usb_unit)
+            usb_rule = (root / native.USB_ACM_RULE).read_text()
+            self.assertIn('ENV{SYSTEMD_ALIAS}+="/sys/class/udc/a600000.usb"', usb_rule)
+            self.assertIn('ENV{SYSTEMD_WANTS}+="umi-usb-acm.service"', usb_rule)
             self.assertEqual((root / native.NATIVE_WANTS / native.ROOT_GROW_UNIT).readlink(),
                              Path(f"/usr/lib/systemd/system/{native.ROOT_GROW_UNIT}"))
             self.assertEqual((root / native.USB_GETTY_MASK).readlink(), Path("/dev/null"))

@@ -28,13 +28,8 @@ if ! mountpoint -q /sys/kernel/config; then
 	mount -t configfs configfs /sys/kernel/config
 fi
 [[ -d /sys/kernel/config/usb_gadget ]] || { echo 'USB configfs gadget support is unavailable' >&2; exit 1; }
-shopt -s nullglob
-for ((attempt = 0; attempt < 60; attempt++)); do
-	udcs=(/sys/class/udc/*)
-	if ((${#udcs[@]})); then break; fi
-	sleep 1
-done
-((${#udcs[@]} == 1)) || { echo 'Expected one Umi USB device controller' >&2; exit 1; }
+udc=a600000.usb
+[[ -d /sys/class/udc/$udc ]] || { echo 'Umi USB device controller is unavailable' >&2; exit 1; }
 
 stop_gadget
 trap 'rc=$?; if ((rc)); then stop_gadget || true; fi' EXIT
@@ -53,13 +48,13 @@ fi
 ln -s -- "$acm" "$c/acm.usb0"
 
 if mkdir -- "$ncm" && printf 'umiusb%%d\n' > "$ncm/ifname" && ln -s -- "$ncm" "$c/ncm.usb0" &&
-   printf '0x0103\n' > "$g/idProduct" && printf '%s\n' "${udcs[0]##*/}" > "$g/UDC"; then
+   printf '0x0103\n' > "$g/idProduct" && printf '%s\n' "$udc" > "$g/UDC"; then
 	echo 'USB gadget: ACM boot log and NCM network'
 else
 	# An NCM allocation/bind failure must not hide the diagnostic serial port.
 	rm -f -- "$c/ncm.usb0"
 	if [[ -d $ncm ]]; then rmdir -- "$ncm"; fi
 	printf '0x0104\n' > "$g/idProduct"
-	printf '%s\n' "${udcs[0]##*/}" > "$g/UDC"
+	printf '%s\n' "$udc" > "$g/UDC"
 	echo 'USB gadget: NCM unavailable; ACM boot log only' >&2
 fi

@@ -43,6 +43,25 @@ if not lab:
         require(get(bluetooth, f'vdd{name}-supply', 'u') == phandle(f'{pmu}/regulators/ldo{ldo}'),
                 f'Bluetooth PMU vdd{name} supply')
     require(get('/soc@0/pinctrl@33c0000', 'status') == 'disabled', 'unsupported ADSP clock consumer')
+    glue = '/soc@0/usb@a6f8800'
+    dwc3 = glue + '/usb@a600000'
+    pmic = '/soc@0/spmi@c440000/pmic@2'
+    typec = pmic + '/typec@1500'
+    connector = typec + '/connector'
+    vbus = pmic + '/usb-vbus-regulator@1100'
+    require(get(glue, 'status') == 'okay' and get(dwc3, 'dr_mode') == 'otg'
+            and 'usb-role-switch' in properties(dwc3)
+            and get(dwc3, 'role-switch-default-mode') == 'peripheral'
+            and get(dwc3, 'maximum-speed') == 'high-speed', 'USB 2.0 dual-role controller')
+    require(get(typec, 'status') == 'okay' and get(vbus, 'status') == 'okay'
+            and get(typec, 'vdd-vbus-supply', 'u') == phandle(vbus), 'Type-C VBUS supply')
+    require(get(connector, 'data-role') == get(connector, 'power-role') == 'dual'
+            and {'source-pdos', 'sink-pdos'} <= set(properties(connector)), 'Type-C dual roles')
+    usb_endpoint = dwc3 + '/ports/port@0/endpoint'
+    typec_endpoint = connector + '/ports/port@0/endpoint'
+    require(get(usb_endpoint, 'remote-endpoint', 'u') == phandle(typec_endpoint)
+            and get(typec_endpoint, 'remote-endpoint', 'u') == phandle(usb_endpoint),
+            'Type-C to DWC3 USB2 endpoint graph')
 if lab:
     port = node('pm8150b_typec') + '/connector'
     require(get(port, 'power-role') == 'sink' and get(port, 'data-role') == 'device', 'USB roles')
