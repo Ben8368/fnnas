@@ -26,7 +26,7 @@
 
 ### 1.5 上游 Linux 内核基线
 
-- UMI 支持从 Linux Stable 选择 `6.18.y` 源码。锁定的历史复现版本为 `6.18.60`，提交 `f45ed76d6791cf72ff1265ee93511175bbbc2f18`。[内核版本规则](make-fnnas/qualcomm/sm8250/README.md#umi-内核选版)
+- UMI 支持从 Linux Stable 选择 `6.18.y` 源码。锁定的历史复现版本为 `6.18.60`，提交 `f45ed76d6791cf72ff1265ee93511175bbbc2f18`。[内核版本规则](docs/qualcomm/sm8250/xiaomi-umi/build.md#umi-内核入口)
 
 ---
 
