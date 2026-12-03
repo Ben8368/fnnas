@@ -64,7 +64,7 @@ apply_umi_armbian_patches() {
         reason=
         if [[ $selected == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 &&
             $name:$sha == 0005-ASoC-qcom-sm8250-Add-tdm-support.patch:0862b20784dfe2f1fb605623302cbe9aaa00894eaef6306c3050f6f29b9250f5 ]]; then
-            replacement=$(dirname -- "${BASH_SOURCE[0]}")/patches/sm8250-6.18/0074-sm8250-rebase-tdm-on-common-sdw.patch
+            replacement=$(dirname -- "${BASH_SOURCE[0]}")/patches/sm8250-6.18/0074-ASoC-qcom-sm8250-rebase-tdm-on-common-sdw.patch
             replacement_sha=$(sha256sum < "$replacement") || return
             replacement_sha=${replacement_sha%% *}
             if ! git -C "$linux" apply --check "$replacement" || ! git -C "$linux" apply "$replacement"; then

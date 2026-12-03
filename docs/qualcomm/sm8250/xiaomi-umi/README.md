@@ -20,13 +20,20 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 
 ---
 
+## 选择路径
+
+| 目标 | 入口 |
+|---|---|
+| 安装当前原生 fnOS | [入门](./getting-started.md) → 随包 `FLASH.md` |
+| 日常运维与排障 | [运维](./operations.md) · [排障](./troubleshooting.md) |
+| 保留 Android 做内核诊断 | [RAM 探针](./ram-probe.md) |
+| 自行构建 / 发布 | [构建](./build.md) · [发布](./release.md) |
+| 历史 Debian（已退役） | [外链说明](./legacy-debian.md) |
+
 ## 原生 fnOS 适配架构
 
-[原生 fnOS 真机验收](./03-自行构建.md#原生-fnos-真机验收)默认用 90 Hz 原生显示内核候选，在 Linux 本地组装可写入 Umi 的配套镜像，验证 fnOS 首启、WebUI、存储和重启恢复。[RAM 探针](./04-真机无刷写验收.md)可用于保留 Android 的内核诊断。 [独立 RAM Recovery](./05-独立RAM-Recovery.md)用于从电脑发送开发输入并校验回执，目前不写盘。
+`renas -b xiaomi-umi` 审计官方 ARM64 底包并组装原生镜像；默认 CSOT 90 Hz。历史 Debian 使用 ext4；原生 fnOS 使用已审计 donor 的 Btrfs 顶层根。此布局不表示任意 OTA 组合均已受支持。
 
-`renas -b xiaomi-umi` 支持官方 ARM64 底包审计和 RootFS 提取。经审查的覆盖文件按 SM8250 平台、小米 10 机型的顺序应用。`native` 从校验过的官方底包组装，使用已通过物理验收并提升的 UMI 内核及同版模块生成 ABL v2 Boot 与 RootFS 配套镜像。[构建命令](./03-自行构建.md)
-
-历史 Debian 基线使用 ext4；原生 fnOS 采用与已审计 donor 一致的 Btrfs 顶层根。此布局不表示 OTA 兼容。
 ```
 上电 → BootROM / XBL → 小米 ABL（需已解锁 BootLoader）
   │
@@ -35,19 +42,21 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
   │       ├─ umi DTB（带 __symbols__ 与 /abl_ovf 锚点树，仅 CSOT 原生面板）
   │       └─ initramfs（挂载根分区 + 手机启用层注入：模块 / 固件 / 高通服务）
   │
-  ├──→ dtbo 分区   （★ 必须保留小米原厂 dtbo.img，供 ABL 叠加 overlay）
+  ├──→ dtbo 分区   （原生完整包用随包已校验 DTBO；stock-DTBO 调试档保留原厂）
   │
-  └──→ UFS userdata 分区（Debian 基线为 ext4）
-          └─ Debian 基线或待组装的 fnOS ARM64 根文件系统
-                └──→ fnOS 集成后提供 NAS WebUI（端口 5666）
+  └──→ UFS userdata 分区（原生 fnOS：Btrfs）→ WebUI 5666
 ```
 
-### 当前进度与状态区分
+### 当前状态（分开记录）
 
-- **Debian 复现基线**采用 Linux `6.18.60`，支持 1080×2340 CSOT 60 Hz 和 90 Hz 两种独立构建。两档均有 RAM 启动记录。电池与充电区间控制、WiFi、USB NCM/ACM、GPU、Venus 和 Docker 的验证范围见下文。[真机显示记录](../../../../make-fnnas/qualcomm/sm8250/kernel/config/csot/README.md#fnos-ram-boot-on-2026-11-25)
-- **Linux `6.18.65` 候选**于 2026-11-26 在 CSOT 60 Hz 设备上进行 RAM 探针测试，确认进入 PID 1、USB ACM 出现及 1080×2340 @ 60 Hz 显示状态。记录属于 RAM 探针验收。[真机无刷写验收](./04-真机无刷写验收.md)
-- **🧪 可选实验内核（`lab-60` / `lab-90`）**：已适配有线固定 PD、BQ25970 PPS 充电路径及其 30 秒硬件 watchdog 驱动、SN100T NFC（Linux NFC/NCI）。实验 profile 不打包 rootfs，也不属于默认发布镜像；PD/PPS 保护、watchdog 超时恢复和 NFC 仍需在目标 fnOS 系统上分别验收。细节见[实验配置记录](../../../../make-fnnas/qualcomm/sm8250/kernel/config/csot/README.md)。
-- **fnOS 系统集成**已对公开 ARM64 `rockchip_1253` 底包计算并验证 SHA-256，确认 Btrfs 顶层 ID 5、无额外子卷。原生 fnOS 首次启动、WebUI 和 OTA 仍待真机验证。[底包审计与组装](../../../../make-fnnas/qualcomm/sm8250/README.md)
+| 范围 | 状态 |
+|---|---|
+| 内核 / 显示 / USB | CSOT 60/90 Hz 有 RAM 探针与原生安装记录；默认发布档位 `csot-90` |
+| 原生 fnOS 用户态 | 完整包刷写、WebUI、存储与重启恢复已有真机记录 |
+| OTA | 仅观察到 `1.1.31 → 1.2.1202` 混合包后继续启动 Umi 内核；其他组合另验 |
+| 实验内核 `lab-60` / `lab-90` | PD/PPS/NFC 已集成，目标 fnOS 上仍需分别验收 |
+
+细节见 [发布状态](./release.md)、[原生 OTA](./native-ota.md)、[实验配置](../../../../make-fnnas/qualcomm/sm8250/kernel/config/csot/README.md)。
 
 ---
 
@@ -59,7 +68,7 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 
 | 子系统 | 状态 |
 |---|---|
-| **CPU / 内存** | 8 核（4×A55 1.80 GHz + 3×A77 2.42 GHz + 1×A77 2.84 GHz）+ LPDDR5。默认 `schedutil`，可切 `performance` |
+| **CPU / 内存** | 8 核（4×A55 1.80 GHz + 3×A77 2.42 GHz + 1×A77 2.84 GHz）+ LPDDR5。内核默认 `schedutil`，可按用户态策略覆盖 |
 | **UFS 存储** | 整盘可用，`resize2fs` 后可将 `userdata`（`/dev/sda34`）全部空间提供给系统 |
 | **WiFi（QCA6390 / ath11k）** | **WiFi 6（802.11ax，2.4/5 GHz）**，`wlan0`，支持修改 MAC |
 | **USB 有线网卡（NCM）** | 插上电脑即出网卡，**Windows 免驱**（自带 `usbncm.inf`），设备侧 `172.16.42.1`，实测 **426 Mbps** |
@@ -97,11 +106,11 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 ## 二、三个必须知道的“引导硬约束”
 
 1. **DTB 必须带 `__symbols__` 与 `/abl_ovf` 锚点树**
-   小米 ABL 会把原厂 `dtbo` 中的 overlay 叠加到 base DTB 上，依赖符号表定位。基础 DTB 内包含 **152 个 `/abl_ovf` 占位锚点**（按原厂 dtbo fixups 列表生成）。缺失会导致 **设备秒进 fastboot**，无法进入内核。`tools/legacy/boot-build/build-boot.sh` 会自动校验这一点。
+   小米 ABL 会把原厂 `dtbo` 中的 overlay 叠加到 base DTB 上，依赖符号表定位。基础 DTB 内包含 **152 个 `/abl_ovf` 占位锚点**（按原厂 dtbo fixups 列表生成）。缺失会导致 **设备秒进 fastboot**，无法进入内核。当前构建链通过 `verify-dtb.py` / `check-installed-dtbo.py` 校验。
 2. **内核 Image 中的 `qcom,kona` 等长补丁**
    ABL 会将根节点 compatible 覆写为 `qcom,kona*`，而内核 `ubwc_config.c` 原表仅登记了 `qcom,sm8250`，会导致匹配失败（`EINVAL`）进而影响 mdss / GPU 初始化。基线通过在内核中将 `"qcom,sm8250"` 等长替换为 `"qcom,kona"`（或直接在源码修改 `ubwc_config.c`）来解决，这也是后续切到 `6.18.60` 源码编译时必须保留的修复。
-3. **`dtbo` 分区必须保留原厂镜像**
-   `dtbo.img` 提供 ABL 所需的板级 overlay。本仓库**不包含**任何厂商专有二进制，需从你自己的官方底包中保留或刷回。
+3. **`dtbo` 策略按流程区分**
+   ABL 需要可叠加的 overlay。**历史 Debian** 与 stock-DTBO 调试档必须使用原厂 `dtbo.img`；**当前原生完整包**使用随包、已按官方摘要与本次 DTB 校验过的 DTBO，按 `FLASH.md` 写入。本仓库不内嵌厂商专有二进制。
 
 ---
 
@@ -109,7 +118,7 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 
 ### 绝对不要擦除的分区
 
-**只写 `boot` 和 `userdata`（或规划的 Linux/fnOS 目标分区）。** 以下分区一旦擦除，**基带 / IMEI / WiFi 出厂 MAC 会永久丢失且无法恢复**：
+原生完整包在获授权后写入 `dtbo`、`userdata`、`boot`；历史 Debian 通常写 `boot`/`userdata` 并刷回原厂 `dtbo`。以下分区一旦擦除，**基带 / IMEI / WiFi 出厂 MAC 会永久丢失且无法恢复**：
 
 ```text
 modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
@@ -117,16 +126,6 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 
 - 刷机工具请使用 **MiFlash2020 自带的新版 fastboot**（避免旧版 fastboot 的 sparse 截断问题）。
 - **不要读取 `/sys/bus/nvmem/devices/qfprom0/nvmem`（efuse）** 或其他已断电外设的 MMIO，否则可能触发异步 SError 导致 Kernel panic。
-
-### 现有 Debian 基线镜像的安全提醒
-
-- 若你当前使用的是来自起点基线的 `v2026-09-27` 测试镜像，镜像内 `root`（`umi10linux`）和 `armbian`（`armbian`，具备 `sudo` + `docker` 权限）默认密码为公开值，且 USB 串口支持免密 root 登录。**联网前务必执行**：
-  ```bash
-  passwd
-  passwd -l armbian
-  rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart ssh
-  bash /root/wifi-connect.sh
-  ```
 
 ---
 
@@ -150,9 +149,8 @@ fnnas/
 ├── rekernel
 ├── refnos
 ├── rekernel-umi
-├── tools/                            # tools/legacy/ 存放旧版复现入口
 ├── docs/
-├── out/                              # 本地报告和工作产物
+├── out/
 ├── LICENSE
 ├── NOTICE.md
 └── docs/qualcomm/sm8250/xiaomi-umi/README.md
@@ -160,8 +158,6 @@ fnnas/
 
 [原生 fnOS 构建目录与审计说明](../../../../make-fnnas/qualcomm/sm8250/README.md)记录了底包来源、层级及组装边界。
 用 `./renas -b xiaomi-umi --help` 查看镜像操作，用 `./rekernel -b xiaomi-umi query` 查询可编译的 Linux 源码版本。
-现有 Debian 60/90 Hz 镜像按[基线构建指南](../../../../tools/legacy/rootfs-build/BUILD.md)复现，
-2026-09-27 Boot 复现命令见[历史 Boot 构建记录](../../../../tools/legacy/boot-build/BUILD.md)。
 
 ---
 
@@ -169,19 +165,24 @@ fnnas/
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/qualcomm/sm8250/xiaomi-umi/01-快速开始.md`](./01-快速开始.md) | 刷机前检查与备份、刷 tools/legacy/boot/dtbo/rootfs、首启安全加固与验收清单 |
-| [`docs/qualcomm/sm8250/xiaomi-umi/02-使用指南.md`](./02-使用指南.md) | USB 串口/网卡、WiFi 配置、充电上限、GPU 频率、Venus 硬编解与故障排查 |
-| [`docs/qualcomm/sm8250/xiaomi-umi/03-自行构建.md`](./03-自行构建.md) | 统一入口、6.18.y 选版、镜像组装和历史构建 |
-| [`docs/qualcomm/sm8250/xiaomi-umi/CONTRIBUTING.md`](./CONTRIBUTING.md) | 本地检查、提交规范与 PR 验收记录 |
-| [`docs/qualcomm/sm8250/xiaomi-umi/04-发布与下载.md`](./04-发布与下载.md) | Release 产物清单、拆分、校验与发布流程 |
-| [`docs/qualcomm/sm8250/xiaomi-umi/RELEASE-NOTES.md`](./RELEASE-NOTES.md) | GitHub Release 正文模板 |
-| [`NOTICE.md`](../../../../NOTICE.md) | 版权声明、源码出处、参考项目与 GPL-2.0 合规声明 |
+| [`getting-started.md`](./getting-started.md) | 当前原生 fnOS 安装入口与首启 |
+| [`operations.md`](./operations.md) | USB、WebUI、日志与日常运维 |
+| [`troubleshooting.md`](./troubleshooting.md) | 用户向故障排查 |
+| [`build.md`](./build.md) | 内核选版、底包审计与镜像组装 |
+| [`release.md`](./release.md) | 产物状态、提升、校验与发布 |
+| [`ram-probe.md`](./ram-probe.md) | 保留 Android 的 Fastboot RAM 探针 |
+| [`ram-recovery.md`](./ram-recovery.md) | 独立 RAM Recovery（开发预览） |
+| [`native-ota.md`](./native-ota.md) | 原生 OTA 方案与证据边界 |
+| [`legacy-debian.md`](./legacy-debian.md) | 已退役的独立 Debian 适配说明（外链） |
+| [`CONTRIBUTING.md`](./CONTRIBUTING.md) | 本地检查、PR 拆分与许可边界 |
+| [`RELEASE-NOTES.md`](./RELEASE-NOTES.md) | GitHub Release 正文模板 |
+| [`evidence/btrfs-p0/`](./evidence/btrfs-p0/README.md) | Btrfs P0 RAM 验收证据 |
+| [`NOTICE.md`](../../../../NOTICE.md) | 版权声明与源码出处 |
+
+实现侧验收与布局说明：[`flash-acceptance.md`](../../../../make-fnnas/qualcomm/sm8250/docs/flash-acceptance.md) · [`known-issues.md`](../../../../make-fnnas/qualcomm/sm8250/docs/known-issues.md) · [`umi-storage-layout.md`](../../../../make-fnnas/qualcomm/sm8250/docs/umi-storage-layout.md)
 
 ---
 
 ## 六、下载说明
 
-FnNAS Fork 已提供 CSOT Debian 基线的复现流程。UMI 发布内核包和原生 fnOS 成品状态见 [发布与下载](./04-发布与下载.md)。
-
-- 仓库内大体积二进制镜像（`tools/legacy/boot/*.img`、`tools/legacy/rootfs/*.tar.gz`）不进 Git，后续发布使用 [FnNAS Fork 的 Releases](https://github.com/Ben8368/fnnas/releases)。导入前的产物见 [UMI 来源仓库的 Releases](https://github.com/Ben8368/fnos-xiaomi-umi/releases)
-- 如需先体验本项目所继承的纯 Debian 13 基线成品镜像（`v2026-09-27`），可参见原基线发布页 [`misaka-link/umi-linux` Releases](https://github.com/misaka-link/umi-linux/releases/tag/v2026-09-27) 及 [`tools/legacy/boot/README.md`](../../../../tools/legacy/boot/README.md)、[`tools/legacy/rootfs/README.md`](../../../../tools/legacy/rootfs/README.md)。
+发布状态见 [release.md](./release.md)。大体积镜像不进 Git，使用 [FnNAS Fork Releases](https://github.com/Ben8368/fnnas/releases)。独立 Debian 适配已退役，历史成品仅见 [外链说明](./legacy-debian.md)。

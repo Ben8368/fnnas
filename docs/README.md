@@ -6,7 +6,7 @@
 
 | 平台 | 文档 | 说明 |
 |---|---|---|
-| Qualcomm SM8250 | [小米 10（UMI）机型文档](qualcomm/sm8250/xiaomi-umi/README.md) | 用户指南、构建、真机验收和发布说明 |
+| Qualcomm SM8250 | [小米 10（UMI）机型文档](qualcomm/sm8250/xiaomi-umi/README.md) | 入门、运维、构建、验收与发布 |
 
 ## 项目通用文档
 
