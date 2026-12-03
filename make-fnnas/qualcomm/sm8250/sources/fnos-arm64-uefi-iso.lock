@@ -1,0 +1,11 @@
+[source]
+vendor = "fnOS"
+architecture = "arm64"
+version = "1.2.1011"
+artifact = "fnos_Mainland-PE_arm_1.2.1011_armsr_3133.iso"
+download_page = "https://fnnas.com/download-arm"
+bytes = 3201017856
+official_md5 = "1e2073528f7ffee774012a6a9646bd98"
+sha256 = "11b5fb1948e3bcf35944cf447badaad01f589038ad652b8d230c74904fe8d31b"
+audit_date = "2026-12-03"
+inspection = "read-only ISO mount; not a Umi compatibility result"

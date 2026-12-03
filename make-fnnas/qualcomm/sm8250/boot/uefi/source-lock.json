@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/reAAAq/uefi-umi.git",
+  "commit": "48bc41218c480519bfd299c22205f44e418df9d0",
+  "license": "BSD-2-Clause-Patent",
+  "license_file": "LICENSE",
+  "submodules": {
+    "Binaries": "a1501e0c2e642d6ac0d8f52c85af2a67b75a7799",
+    "Common/Mu": "b8d46c71610318e36a661819e1e3c0b8bdda413a",
+    "Common/Mu_OEM_Sample": "b70b4b7bb02c43bf9db2172dfb3ed0457e2361d6",
+    "Mu_Basecore": "cfb93724a06ff86ff5ba971413368a7809ee42a5",
+    "Silicium-ACPI": "2d465ad77c25de908f0ec7bdfcb57f865b61233c",
+    "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl": "67b5686b4419b4cb8caa502711c41815f5279751"
+  },
+  "scope": "Source reference only; upstream profile includes Darwin/UniXNU and must not be built for FnNAS Linux"
+}
