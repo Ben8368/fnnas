@@ -23,6 +23,7 @@ REQUIRED_FIRMWARE = QCA6390_FIRMWARE | {
 FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
 UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
 USB_ACM_UNIT = "umi-usb-acm.service"
+USB_ACM_RULE = "etc/udev/rules.d/86-umi-usb-acm.rules"
 ROOT_GROW_UNIT = "umi-grow-rootfs.service"
 DONOR_RESIZE_GUARD = "etc/systemd/system/resize-rootfs.service.d/90-umi-layout.conf"
 NATIVE_WANTS = "etc/systemd/system/multi-user.target.wants"
@@ -36,6 +37,7 @@ WSD_CONFIG = "[Service]\nExecStart=\nExecStart=/usr/sbin/wsdd2 -4\n"
 LEGACY_USB_GETTY_RULE = "etc/udev/rules.d/99-umi-serial.rules"
 CONSOLE_FILES = {
     f"usr/lib/systemd/system/{USB_ACM_UNIT}": 0o644,
+    USB_ACM_RULE: 0o644,
     "usr/local/sbin/umi-usb-acm": 0o755,
     "usr/local/sbin/umi-usb-network": 0o755,
     "usr/local/sbin/umi-usb-bootlog": 0o755,
@@ -451,11 +453,12 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
         raise ValueError("The pinned donor must enable systemd-pstore")
     wants = inside(root, NATIVE_WANTS)
     wants.mkdir(exist_ok=True)
+    # The USB gadget is activated by udev when the controller enters device mode.
     for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT):
         link = wants / unit
         if link.exists() or link.is_symlink():
             raise ValueError(f"Unexpected pre-existing Umi enablement: {unit}")
-        link.symlink_to(f"/usr/lib/systemd/system/{unit}")
+    (wants / ROOT_GROW_UNIT).symlink_to(f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}")
     # Pin out donor kernel packages without rewriting dpkg's installed metadata.
     held = sorted({line.split("\t", 1)[0] for line in (report / "packages.txt").read_text().splitlines()
                    if line.startswith(("linux-image-", "linux-headers-", "linux-modules-"))})
@@ -541,9 +544,11 @@ def verify(image, kernel, uuid):
                 if "ConditionPathExists=!/etc/umi-build/rootfs-policy.json" not in guest.cat(
                         f"/{DONOR_RESIZE_GUARD}").splitlines():
                     raise ValueError("Umi resize policy is missing its native layout guard")
-                for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT):
-                    if guest.readlink(f"/{NATIVE_WANTS}/{unit}") != f"/usr/lib/systemd/system/{unit}":
-                        raise ValueError(f"Umi service is not enabled: {unit}")
+                usb_want = f"/{NATIVE_WANTS}/{USB_ACM_UNIT}"
+                if guest.is_symlink(usb_want) or guest.exists(usb_want):
+                    raise ValueError("Umi USB gadget must be started by the UDC event")
+                if guest.readlink(f"/{NATIVE_WANTS}/{ROOT_GROW_UNIT}") != f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}":
+                    raise ValueError(f"Umi service is not enabled: {ROOT_GROW_UNIT}")
                 if guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT or not guest.is_file(PSTORE_UNIT):
                     raise ValueError("systemd-pstore service is not enabled")
                 if (guest.readlink(f"/{USB_GETTY_MASK}") != "/dev/null"

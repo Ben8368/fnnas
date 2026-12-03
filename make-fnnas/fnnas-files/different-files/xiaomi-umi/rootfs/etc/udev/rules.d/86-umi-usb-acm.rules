@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Native fnOS setup services follow the Umi peripheral controller.
+SUBSYSTEM=="udc", KERNEL=="a600000.usb", TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/sys/class/udc/a600000.usb", ENV{SYSTEMD_WANTS}+="umi-usb-acm.service"

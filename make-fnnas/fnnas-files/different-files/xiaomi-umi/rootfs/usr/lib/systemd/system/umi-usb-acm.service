@@ -2,16 +2,14 @@
 [Unit]
 Description=Xiaomi Mi 10 fnOS USB setup gadget (NCM and read-only ACM)
 Wants=sys-kernel-config.mount umi-usb-network.service umi-usb-bootlog.service
-After=systemd-modules-load.service sys-kernel-config.mount
+BindsTo=sys-class-udc-a600000.usb.device
+After=systemd-modules-load.service sys-kernel-config.mount sys-class-udc-a600000.usb.device
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/umi-usb-acm start
 ExecStop=/usr/local/sbin/umi-usb-acm stop
-TimeoutStartSec=75s
+TimeoutStartSec=15s
 Restart=on-failure
 RestartSec=5s
-
-[Install]
-WantedBy=multi-user.target

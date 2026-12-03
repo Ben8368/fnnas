@@ -88,7 +88,7 @@ UMI 适配来自 `Ben8368/fnos-xiaomi-umi`，硬件与引导基线来自 `misaka
 | **触摸屏** | 当前显示构建未接入触摸驱动 |
 | **摄像头 / 指纹 / 红外 / 音频** | 当前未启用 |
 | **NFC** | 仅集成在可选实验内核，默认发布配置未启用 |
-| **USB Host（外接硬盘 / 键鼠）** | USB 口默认被用作 **gadget**（网卡 + 串口）。内核已开启 `CONFIG_USB_ROLE_SWITCH`，用于 NAS 外接存储时需配合切换 Host 角色（或禁用 gadget 服务） |
+| **USB Host（外接硬盘 / 键鼠）** | 原生 CSOT 配置使用 Type-C 自动切换 USB 2.0 角色。原生 NCM/ACM 服务随设备控制器启停。外接盘读取和切回 NCM/ACM 仍待真机往返验收。见 [USB 验收步骤](../../../../make-fnnas/qualcomm/sm8250/docs/flash-acceptance.md#usb-host-与设备模式往返)。 |
 | **休眠 / 深度待机** | 主动 mask `sleep/suspend` 与关闭 WiFi 省电，保障 NAS/服务器 7×24 在线 |
 | **GPU 超频档过热保护** | 基线超频至 800/900 MHz 时无 GPU cooling device 降频保护；NAS 长跑建议保持原厂 587 MHz 或做好散热 |
 
