@@ -377,6 +377,8 @@ static void dec_serving(const uint8_t *b, int len, int one_line)
 }
 
 /* Enable NR only for this modem power cycle, preserving every current RAT bit. */
+static size_t put_tlv(uint8_t *b, size_t o, unsigned int t, const void *v, size_t l);
+
 static int cmd_nr_auto(void)
 {
 	struct svc nas;
