@@ -40,9 +40,9 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y device-tree-compiler
       - name: Boot tooling tests
         run: python -B -m unittest discover -v -s make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tests
-      - name: Rootfs DTB tests
+      - name: CSOT DTB verifier tests
         if: runner.os == 'Linux'
-        run: python -B -m unittest discover -v -s tools/legacy/rootfs-build/tests
+        run: python -B -m unittest discover -v -s make-fnnas/qualcomm/sm8250/kernel/config/csot/tests
 
   # ── Linux-only checks (shell lint + DTC + bash tests) ─────────────────
   checks:
@@ -53,7 +53,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y device-tree-compiler
-      - run: bash tools/ci-check.sh
+      - run: bash make-fnnas/qualcomm/sm8250/scripts/ci-check.sh
 
   base-image-audit:
     runs-on: ubuntu-24.04

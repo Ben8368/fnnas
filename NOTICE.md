@@ -35,12 +35,12 @@
 | 内容 | 仓库位置 | 出处 | 许可 |
 |---|---|---|---|
 | FnNAS 原有构建与文档 | `renas`、`rekernel`、`action.yml`、`make-fnnas/` 内原有平台文件、`README.md`、`README.cn.md` | `ophub/fnnas`，保留原有版权与贡献者声明 | [GPL-2.0](LICENSE) |
-| 内核目标与 DTS/DTB | `tools/legacy/dtb/`、`make-fnnas/qualcomm/sm8250/boot/abl-android-v2/baseline/`、`tools/legacy/boot-build/dts.patch`、`make-fnnas/qualcomm/sm8250/kernel/` | Linux 主线 / Armbian `sm8250` family，经 `misaka-link/umi-linux` 基线修改 | **GPL-2.0** |
+| 内核目标与 DTS/DTB | `make-fnnas/qualcomm/sm8250/kernel/`、`make-fnnas/qualcomm/sm8250/boot/abl-android-v2/baseline/` | Linux 主线 / Armbian `sm8250` family，经 `misaka-link/umi-linux` 基线思路继续维护 | **GPL-2.0** |
 | Armbian SM8250 6.18 补丁快照 | `make-fnnas/qualcomm/sm8250/sources/armbian-34f4924/patch/kernel/archive/sm8250-6.18/` | Armbian build commit `34f492406aed63269c88a5e0063cbac6a029e6a3` | [随附 GPL v2 文本](make-fnnas/qualcomm/sm8250/sources/armbian-34f4924/LICENSE) |
-| `qca6390-pmu` / `pwrseq_qcom_wcn` 配方 | `tools/legacy/boot-build/dts.patch` 中相关改动 | 上游 `sm8250-xiaomi-elish` 补丁（Jianhua Lu）、Linux 主线 `drivers/power/sequencing/` | **GPL-2.0** |
+| `qca6390-pmu` / `pwrseq_qcom_wcn` 配方 | `make-fnnas/qualcomm/sm8250/kernel/dts/` 及相关板级改动 | 上游 `sm8250-xiaomi-elish` 补丁（Jianhua Lu）、Linux 主线 `drivers/power/sequencing/` | **GPL-2.0** |
 | CSOT 原生显示适配（面板、DCS 时序与背光） | `make-fnnas/qualcomm/sm8250/kernel/config/csot/`、内核 `panel-xiaomi-umi-csot.c` | 参考 [`colorgarden/umi-mainline`](https://github.com/colorgarden/umi-mainline) 的小米 10 主线显示适配，本项目针对 CSOT 配置继续适配 | **GPL-2.0** |
 | 原生显示构建与验证源码 | `make-fnnas/qualcomm/sm8250/sources/` 下的 `display-60/`、`display-90/`、`board-lab/` | 固定源码快照，保留逐文件 SPDX 标识和第三方版权声明 | AGPL-3.0-only、GPL-2.0-only、BSD-3-Clause 等，以随附声明为准。[AGPL-3.0 全文](make-fnnas/qualcomm/sm8250/sources/LICENSES-AGPL-3.0.txt) |
-| UMI 板级移植与构建脚本 | `make-fnnas/qualcomm/sm8250/` 中的构建脚本、`tools/legacy/rootfs-build/`、`tools/legacy/boot-build/build-boot.sh` 和 `tools/*.sh` | 源自 `misaka-link/umi-linux` 基线，由适配项目继续维护 | GPL v2，逐文件声明优先 |
+| UMI 板级移植与构建脚本 | `make-fnnas/qualcomm/sm8250/` 中的构建与 CI 脚本 | 源自 `misaka-link/umi-linux` 基线思路，现仅维护原生 fnOS 工作流 | GPL v2，逐文件声明优先 |
 | 系统服务与脚本 | `battery-charge-limit`、`umi-venus-enable`、`wifi-connect.sh`、`umi-gpu-maxfreq` 等 | 源自 `misaka-link/umi-linux` 基线并由本项目继续维护 | **GPL-2.0** |
 | UMI CI 工作流 | `build-fnos.yml`、`build-kernel.yml`、`ci.yml` | 本项目原创 | **GPL-2.0** |
 | UMI 专用文档 | `docs/qualcomm/sm8250/xiaomi-umi/` | 继承 `misaka-link/umi-linux` 的硬件与引导资料，现按 FnNAS 目录维护 | GPL v2 |

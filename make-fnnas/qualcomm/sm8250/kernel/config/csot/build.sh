@@ -85,7 +85,7 @@ if [[ $out == kernel-out ]]; then
         fi
     done < "$trim/series"
     for fix in "$here/../../../sources/trimafs-vm-arm64.patch" \
-               "$here/../../patches/sm8250-6.18/0075-fnOS-legacy-faccessat-read-check.patch"; do
+               "$here/../../patches/sm8250-6.18/0075-fs-honor-fnos-legacy-faccessat-read-check.patch"; do
         digest=$(sha256sum "$fix"); digest=${digest%% *}
         git -C linux apply --whitespace=nowarn "$fix" || {
             printf '%s\t%s\tconflict\n' "${fix##*/}" "$digest" >> "$manifest"; exit 1;

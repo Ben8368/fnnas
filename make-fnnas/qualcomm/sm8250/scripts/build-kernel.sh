@@ -41,7 +41,7 @@ test -d "$armbian_patches"
 patch_manifest=${UMI_PATCH_MANIFEST:-$work/armbian-patches.tsv}
 apply_umi_armbian_patches "$work/linux" "$linux_commit" "$armbian_patches" "$patch_manifest"
 port="$repo/make-fnnas/qualcomm/sm8250/kernel"
-patch_path="$port/patches/sm8250-6.18/0070-umi-match-abl-kona.patch"
+patch_path="$port/patches/sm8250-6.18/0070-soc-qcom-match-abl-kona-compatible.patch"
 patch_sha=$(sha256sum < "$patch_path")
 patch_sha=${patch_sha%% *}
 if ! git -C linux apply --exclude=drivers/soc/qcom/ubwc_config.c "$patch_path"; then
@@ -52,7 +52,7 @@ printf '%s\t%s\tapplied\tCPUfreq and PD mapper hunks\n' "${patch_path##*/}" "$pa
 printf '%s:ubwc_config.c\t%s\treviewed-skip\tNative DSI port handles UBWC; preserve upstream table\n' \
     "${patch_path##*/}" "$patch_sha" >> "$patch_manifest"
 for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
-        0072-ufs-distinguish-undefined-clock-wait.patch \
+        0072-scsi-ufs-distinguish-undefined-clock-wait.patch \
         0073-pcie-qcom-early-wlan-power-on.patch; do
     patch_path="$port/patches/sm8250-6.18/$name"
     patch_sha=$(sha256sum < "$patch_path")

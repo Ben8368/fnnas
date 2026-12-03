@@ -4,8 +4,8 @@
 `different-files/xiaomi-umi/rootfs/` 的顺序，将 `make-fnnas/fnnas-files/` 中的对应文件复制到暂存根目录。
 目前没有 Umi 与原有平台共用的覆盖文件。
 
-现有 Umi 文件由 Debian 基线构建选用。接入官方 fnOS 时逐项确认登录、SSH、
-网络和 systemd 的兼容性，再将核准的文件安装到目标镜像。
+现有 Umi 文件由原生 fnOS 组装选用。新增覆盖前逐项确认登录、SSH、
+网络和 systemd 与官方 donor 的兼容性，再安装到目标镜像。
 
 影视转码修复不是通用静态 overlay：原生 `native` 镜像构建可通过
 `UMI_MEDIASRV_FFMPEG_ARCHIVE=/path/to/ffmpeg-n8.1.tar.gz` 选择性集成。构建脚本

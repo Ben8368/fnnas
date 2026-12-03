@@ -9,7 +9,7 @@
 
 本项目得益于众多 [贡献者](https://github.com/ophub/amlogic-s9xxx-armbian/blob/main/CONTRIBUTORS.md) 的持续贡献，并在 FnNAS 官方技术专家的指导下，为搭载 `Amlogic`、`Rockchip` 和 `Allwinner` 芯片的电视盒子构建了 Arm64 架构适配的 FnNAS 系统。构建版本完整继承了官方系统的全部功能，支持写入 eMMC 启动以及内核在线更新。最新固件请前往 [⬇️Releases](https://github.com/ophub/fnnas/releases) 页面下载。欢迎 `Fork` 本项目进行个性化定制。如果本项目对您有所帮助，请点击仓库右上角的 `⭐Star` 以示支持！
 
-此 Fork 在 `codex/qualcomm-sm8250` 开发 Qualcomm SM8250 的小米 10 适配。镜像操作使用 `renas -b xiaomi-umi`，Linux 6.18.y 内核构建使用 `rekernel -b xiaomi-umi`。当前可复现 Debian 基线，fnOS 用户态仍在集成中。[机型文档](./docs/qualcomm/sm8250/xiaomi-umi/README.md) · [构建指南](./docs/qualcomm/sm8250/xiaomi-umi/03-自行构建.md)
+此 Fork 在 `codex/qualcomm-sm8250` 开发 Qualcomm SM8250 的小米 10 适配。镜像操作使用 `renas -b xiaomi-umi`，Linux 6.18.y 内核构建使用 `rekernel -b xiaomi-umi`。原生 fnOS 为唯一支持路径；独立 Debian 适配已退役。[机型文档](./docs/qualcomm/sm8250/xiaomi-umi/README.md) · [入门](./docs/qualcomm/sm8250/xiaomi-umi/getting-started.md)
 
 ## FnNAS 固件默认信息
 
@@ -57,7 +57,7 @@
 
 ## 安装及升级 FnNAS 的相关说明
 
-请选择与设备型号对应的 FnNAS 镜像。小米 10 原生 fnOS 的配套镜像和安装方式见 [UMI 原生 fnOS 真机验收](./docs/qualcomm/sm8250/xiaomi-umi/03-自行构建.md#原生-fnos-真机验收)。
+请选择与设备型号对应的 FnNAS 镜像。小米 10 原生 fnOS 的配套镜像和安装方式见 [UMI 原生 fnOS 入门](./docs/qualcomm/sm8250/xiaomi-umi/getting-started.md)。
 
 - ### 安装 FnNAS 到 eMMC
 
