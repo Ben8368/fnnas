@@ -20,7 +20,7 @@ python3 "$uefi_tools/prepare-linux-profile.py" /tmp/uefi-umi-source
 "$uefi_tools/build-linux-ram-experiment.sh" /tmp/uefi-umi-source
 ```
 
-The generated profile is diagnostic-only. Its first intended device scope is a Fastboot-loaded Android Boot wrapper using the locked upstream `umi.toml` format; it enters UEFI, displays inherited GOP, reports the memory map, and returns through the existing recovery path. It must not write any device partition or alter the proven Android Boot v2 default path.
+The generated profile is diagnostic-only. Its Fastboot-loaded wrapper is Android Boot v2: the compressed BootShim/UEFI payload occupies the kernel section and the pinned Umi DTB occupies the independent v2 DTB section. The generator derives this from the pinned upstream configuration rather than changing the fetched source. The build script checks the header, section layout, compressed kernel signature, and exact DTB bytes before accepting an image. This experiment does not write any device partition or alter the proven Android Boot v2 default path.
 
 The upstream `Building.md` recommends Linux for this UEFI builder. The Linux-only Umi overlay is still experimental until it builds from a clean pinned clone and passes static FV inspection, Fastboot RAM boot, and on-device memory-map review.
 
@@ -29,11 +29,12 @@ The upstream `Building.md` recommends Linux for this UEFI builder. The Linux-onl
 | Area | State |
 | --- | --- |
 | Source/submodule pinning and license provenance | Pinned; fetch helper added |
-| Linux-only DSC/FDF and Umi overlay | Generator and static component filter implemented; no UEFI image is claimed |
-| BootShim Android Boot v2 packaging | Uses pinned upstream builder config; not built, RAM boot gate remains open |
+| Linux-only DSC/FDF and Umi overlay | Generated from pinned source; explicit required nested submodule pins added; UEFI build succeeded |
+| BootShim Android Boot v2 packaging | Built and statically verified with separate DTB; prior v1 image is invalid and must not be reused |
+| Fastboot RAM boot | Command returned OKAY, but the phone remained in ABL Fastboot after 15 seconds; UEFI takeover is unconfirmed |
 | GOP and physical-key inventory | Existing upstream drivers included by profile generator; not qualified in a Linux-only build |
 | Memory map | Diagnostic app and upstream descriptor map included; Linux handoff map not audited |
-| EFI diagnostic app | Linux-only memory map reader added; not compiled or run on device |
+| EFI diagnostic app | Compiled into the experimental FV; not yet run on device |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | Not tested |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |

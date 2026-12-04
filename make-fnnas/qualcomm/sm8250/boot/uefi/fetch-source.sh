@@ -18,7 +18,27 @@ fi
 
 git clone --no-checkout "$repo_url" "$target"
 git -C "$target" checkout --detach "$commit"
-git -C "$target" submodule update --init --recursive
+lock_file="$(dirname "$0")/source-lock.json"
+mapfile -t top_level_submodules < <(python3 - "$lock_file" <<'PY'
+import json
+import sys
+
+lock = json.load(open(sys.argv[1], encoding="utf-8"))
+for path in lock["submodules"]:
+    print(path)
+PY
+)
+git -C "$target" submodule update --init -- "${top_level_submodules[@]}"
+mapfile -t nested_submodules < <(python3 - "$lock_file" <<'PY'
+import json
+import sys
+
+lock = json.load(open(sys.argv[1], encoding="utf-8"))
+for path in lock.get("nested_submodules", {}):
+    print(path.removeprefix("Mu_Basecore/"))
+PY
+)
+git -C "$target/Mu_Basecore" submodule update --init -- "${nested_submodules[@]}"
 
 actual=$(git -C "$target" rev-parse HEAD)
 if [[ "$actual" != "$commit" ]]; then
