@@ -95,7 +95,9 @@ On a Umi already in bootloader Fastboot, record `fastboot getvar product`, `unlo
 
 The inherited memory descriptors are specific to the upstream test setup. Compare the actual Umi memory size, FDT/SMEM ranges, reserved memory and EFI memory map before testing Linux EFI Stub and `ExitBootServices`.
 
-The full FD with the Linux-control DTB reached `PlatformBootManagerUnableToBoot()`. The original UMIDIAG FAT only contains `README.TXT`; the diagnostic app compiled into FV does not automatically establish a BDS boot path. The RAM FAT candidate adds `\EFI\BOOT\BOOTAA64.EFI` (the matching `LinuxMemoryMapDiag` application, SHA-256 `31f6616e6008cf593939fc5c2a013fbd1e20a607039358ae7ebd46fa777ba964`). On 2026-12-04, the device executed it and displayed `UEFI_MEMORY_MAP version=1 descriptor_size=48 bytes=3024`, 63 descriptors, and the final `Map captured before Linux handoff` prompt. This verifies BDS discovery, EFI application execution and a successful `GetMemoryMap()` call. It does not verify a physical key press, validate the inherited descriptor ranges against live Umi reservations, or exercise `ExitBootServices()`, Linux EFI Stub, Linux, fnOS or OTA. The exact loaded device path was not printed. See the [dated evidence record](../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md).
+The full FD with the Linux-control DTB reached `PlatformBootManagerUnableToBoot()`. The original UMIDIAG FAT only contains `README.TXT`; the diagnostic app compiled into FV does not automatically establish a BDS boot path. The RAM FAT candidate adds `\EFI\BOOT\BOOTAA64.EFI` (the matching `LinuxMemoryMapDiag` application, SHA-256 `31f6616e6008cf593939fc5c2a013fbd1e20a607039358ae7ebd46fa777ba964`). On 2026-12-04, the device executed it and displayed `UEFI_MEMORY_MAP version=1 descriptor_size=48 bytes=3024`, 63 descriptors, and the final `Map captured before Linux handoff` prompt. This verifies EFI application execution and a successful `GetMemoryMap()` call; the source volume is inferred from the controlled FAT change. It does not verify a physical key press, validate the inherited descriptor ranges against live Umi reservations, or exercise `ExitBootServices()`, Linux EFI Stub, Linux, fnOS or OTA. The exact loaded device path was not printed. See the [dated evidence record](../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md).
+
+For host-only Linux handoff preparation, run `python3 stage-linux-efi.py KNOWN_GOOD_RAM_PROBE NEW_DIRECTORY` with mtools and dosfstools. This verifies the archived EFI kernel and stages an 80 MiB non-autoboot FAT. It is not a Fastboot image. See the dated record above for two Boot Services ranges that overlap historical handset reservations and the outstanding runtime DTB check.
 
 ## Acceptance gates
 
@@ -107,7 +109,7 @@ The full FD with the Linux-control DTB reached `PlatformBootManagerUnableToBoot(
 | Fastboot RAM boot | The full-FD/Linux-DTB wrapper reached the Silicium boot manager on Umi; photos retained |
 | GOP and physical-key inventory | Firmware splash and boot failure graphics physically observed on CSOT. Physical key handling untested |
 | Memory map | `GetMemoryMap()` captured 63 descriptors on Umi; inherited ranges not audited against live reservations or a Linux handoff |
-| EFI diagnostic app | Executed from RAM FAT at `EFI/BOOT/BOOTAA64.EFI`; successful `GetMemoryMap()` and 63 descriptors observed |
+| EFI diagnostic app | Execution observed after adding the RAM FAT fallback file; loaded device path not printed |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | Not tested |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |

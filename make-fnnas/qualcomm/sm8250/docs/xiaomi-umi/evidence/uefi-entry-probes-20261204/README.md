@@ -95,11 +95,11 @@
 
 On 2026-12-04 at 14:31, the exact previously audited RAM-diagnostic image (`dd4aebb145caf09a5d0a3fd921180d62763fc0c1f2466a31517bbc117934856d`) was temporarily booted after a fresh bootloader re-entry. Preflight again reported `product=umi`, `unlocked=yes`, `is-userspace=no`; Fastboot returned `Booting OKAY`. Windows PnP first observed Fastboot absent at +1.687 s. It remained absent through 666 samples in the 68-second observation. This is a host-side USB enumeration result, not proof of which firmware stage ran after the handoff. No partition was written.
 
-The two original handset photos show `UEFI_MEMORY_MAP version=1 descriptor_size=48 bytes=3024`, descriptor indices 000–062 (63 descriptors), and `Map captured before Linux handoff. Press any key to return.` This establishes that BDS found and executed `\EFI\BOOT\BOOTAA64.EFI` and that the diagnostic successfully called `GetMemoryMap()`. It does **not** establish that the map is safe for Linux, that a key press was received, or that `ExitBootServices()`, Linux EFI Stub, Linux, fnOS, or OTA succeeded. The displayed map remains the inherited firmware map; it has not been audited against this handset's live FDT/SMEM and all reserved ranges.
+The two original handset photos show `UEFI_MEMORY_MAP version=1 descriptor_size=48 bytes=3024`, descriptor indices 000–062 (63 descriptors), and `Map captured before Linux handoff. Press any key to return.` This establishes application execution and a successful `GetMemoryMap()`; the device path is inferred from the FAT-only control, not directly observed. It does **not** establish that the map is safe for Linux, that a key press was received, or that `ExitBootServices()`, Linux EFI Stub, Linux, fnOS, or OTA succeeded. The displayed map remains the inherited firmware map; it has not been audited against this handset's live FDT/SMEM and all reserved ranges.
 
 This closes the earlier boot-option discovery uncertainty: the diagnostic app was compiled into the FV, but the README-only RAM FAT did not expose it as a BDS path; adding the matching AArch64 application as `\EFI\BOOT\BOOTAA64.EFI` was the controlled FAT change. The exact loaded device path was not printed.
 
-Raw local archive: `D:\\fnnas-evidence-archive\\uefi-ramdiag-device-20261204-143103`. Evidence files and SHA-256:
+Raw local archive: `D:\fnnas-evidence-archive\uefi-ramdiag-device-20261204-143103`. Evidence files and SHA-256:
 
 | File | SHA-256 |
 | --- | --- |
@@ -108,3 +108,27 @@ Raw local archive: `D:\\fnnas-evidence-archive\\uefi-ramdiag-device-20261204-143
 | `host.log` | `59df1c0b54a83ddbdf714753b32bdbf2831167871741fdb6e92a84fcd3a1fc43` |
 | `ramdiag-pnp.tsv` | `255231d96794cb4bb1a33cb4b4ea5d390d91e21152a7ec4d3bc4ed6f088232d5` |
 | `run.py` | `d6959ebe945c57634e859df79664a6c0396e9bc3f6ead92c519407f0f6a13a76` |
+
+## Linux EFI Stub：主机预检（未下发）
+
+用本次固件构建清单核对了生成的 `MemoryMapLib.c`（SHA-256 `f2b89bb24e888e21c2b7864470fea2f9351912e629fb12acab1a1defd74833c1`），逐段与同机旧恢复内核的 `post-reboot-console.log.kernel`（SHA-256 `cab8fc8b281e5f40ce7c2b92ba55c1fe096c423392326d690fe25d13bc504473`）对照。旧日志有 13 段 early memory node、22 条带地址的 OF reserved memory 记录，且明确 `efi: UEFI not found`；不能当成本轮 UEFI 的 live FDT。下列区间末端不含在内：
+
+| 固件描述 | 同机旧日志交叉核对 |
+| --- | --- |
+| DXE Heap `[0x98900000,0x9bc00000)`、低 RAM `[0xc0000000,0xe0000000)`、高 RAM `[0x100000000,0x240000000)` | 三段均被旧日志的 RAM bank 完整覆盖，均不与其中 22 条 OF 保留区相交。这是静态筛查，不是内存测试或 live SMEM 证据。 |
+| `IPC SHM` `[0x805d0000,0x805f0000)` | 固件标作 `BsData`，落在旧日志 `memory@80000000` 的 `nomap non-reusable` 区内。 |
+| `BOOT INFO` `[0x80700000,0x80800000)` | 同样为 `BsData`，落在旧日志 `xbl-aop@80600000` 的 `nomap non-reusable` 区内。 |
+| framebuffer、DFPS 和 ramoops | 固件表均标作 `Reserv`，起止与旧日志的 `cont-splash`、`dfps-data`、`ramoops` 相符。FD 本身是 `BsData` 而非永久保留。 |
+
+**交接条件未满足。** 不能仅凭最高 bank 地址认定 map 合格；尤其不能假定 Linux 回收 Boot Services 内存时还看得到上述两处保留。实测控制镜像的静态 DTB `/memory@80000000/reg` 为 `0 80000000 0 0`（长度为零），不应将它直接作为已有运行时修订的 DTB。已核对 `UmiRamPayloadDxe` 从 entry-argument HOB 找到 ABL FDT，经 `/chosen/linux,initrd-*` 定位的是外层 FAT；该驱动安装的是 Block I/O，并不因此证明 EFI 配置表发布了给 Linux 的 FDT。下一轮先做只读诊断：比对 ABL FDT 与 EFI FDT GUID 表条目，打印 memory/reserved 区间；在两处冲突有可靠的保留策略之前不调用 Linux EFI Stub。也不能把外层 FAT 当作给 Linux 的 initramfs。
+
+**已准备但不可自动启动的 FAT。** 新工具 `stage-linux-efi.py` 只接受前述已验收的 `85bbbf82…` RAM 控制镜像，不重建内核。内核解压后实测为 AArch64 PE32+ EFI application。80 MiB FAT16 中的三个文件均经逐字节读回和 `fsck.fat -n` 检查；没有默认 EFI 启动文件、启动选项或 Android 封装。尺寸低于驱动的 128 MiB 上限，不说明 ABL 实际摆放一定满足 boot window 和不重叠约束。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| LINUX.EFI | 51403264 | `9b7fee5c5c08ab1b0b7a65cff7a107869f5fd78af74ed8a0218af49c1a95cd76` |
+| INITRD.GZ | 12505394 | `3c2b829ff46b7e3a572e466faaa35e966281d59a6dba1f4d60150de6e054f78a` |
+| BASE.DTB（只供对照） | 157334 | `ebce30e2eb15bb777602c41bc25a44ecc455b34b6453cb582e4b69c18d7ad2f4` |
+| stage.fat（本次产物） | 83886080 | `641f7dc5458f2720067f5477537ef774c704e635a588828a8171af5fea73eb11` |
+
+本地：`D:\fnnas-evidence-archive\uefi-linux-stage-20261204\stage.fat`。复用同一历史 6.18.65 CSOT 90 Hz 包及其探针；未新建内核、未运行 CI、未访问设备分区。后续真机通过条件：不同于直接 ABL 引导，须同时留存 Linux EFI 初始化证据和这次 RAM 交接专属的 USB ACM PID 1 标记；fnOS/OTA 另计。
