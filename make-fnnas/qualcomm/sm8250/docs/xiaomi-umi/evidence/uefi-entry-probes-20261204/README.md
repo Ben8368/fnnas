@@ -132,3 +132,98 @@ Raw local archive: `D:\fnnas-evidence-archive\uefi-ramdiag-device-20261204-14310
 | stage.fat（本次产物） | 83886080 | `641f7dc5458f2720067f5477537ef774c704e635a588828a8171af5fea73eb11` |
 
 本地：`D:\fnnas-evidence-archive\uefi-linux-stage-20261204\stage.fat`。复用同一历史 6.18.65 CSOT 90 Hz 包及其探针；未新建内核、未运行 CI、未访问设备分区。后续真机通过条件：不同于直接 ABL 引导，须同时留存 Linux EFI 初始化证据和这次 RAM 交接专属的 USB ACM PID 1 标记；fnOS/OTA 另计。
+
+
+## ABL 与 EFI 设备树对照探针
+
+新应用 `LinuxFdtDiag.efi` 从 Silicium entry-argument HOB 读取 ABL 的 x0，再独立查找 EFI Device Tree GUID `b1b621d5-f19c-41a5-830b-d9152c69aae0`；报告该 GUID 的条目数，比较首条指针和完整 FDT 字节，不用 CRC32 代替逐字节比较。首屏直接显示两侧对 IPC SHM `[0x805d0000,0x805f0000)`、BOOT INFO `[0x80700000,0x80800000)` 的覆盖结果；按键后可逐页拍摄 RAM、固定保留区和 FDT 头部 reservation block。`no-map`/`static` 表示一个启用的固定、不可复用 `reg` 元组覆盖整段，`partial` 不是完整覆盖；该结果不是 Linux 对内存的实际处理结果。
+
+复核历史内核所用 Linux Stable 提交 `4700e3adf3b24b39dd4929e9c6d62811ba3ccea8` 的 [EFI FDT 源码](https://github.com/gregkh/linux/blob/4700e3adf3b24b39dd4929e9c6d62811ba3ccea8/drivers/firmware/efi/libstub/fdt.c)及其表查找：未传入 `dtb=` 时，EFI Stub 读取匹配 GUID 的第一项；在复制设备树后它会删掉所有 FDT 头部 `/memreserve/` 条目。因此探针只列出这些条目，不把它们算作保护；也不计入动态区、`reusable`、默认 CMA 或停用节点。没有覆盖、只有部分覆盖、EFI 条目缺失/重复/不可读，或与 ABL 字节不一致，都不能放行 Linux EFI 启动；即使两侧一致，仍须解决实机 EFI 内存图的冲突。
+
+构建基线 `9bb9ecaeed7a4452db54dac50953f8a68058b4da` 加本地改动；固件源码仍为 `48bc41218c480519bfd299c22205f44e418df9d0`，`umiLinux DEBUG CLANGPDB AARCH64`。QEMU 首次尝试在应用入口前捕获到 `FAR=0xb0000004` 的读异常；构建报告确认默认 DebugLib 会构造 Umi 的 ramoops 串口。现仅对此应用改用 `BaseDebugLibNull`，不改变底层已验证固件。
+
+最终应用在 QEMU 8.2.2 `virt` 上通过：模拟 EFI 只发布一项有效的 FDT、没有 Silicium HOB，报告 `Comparison: unavailable`，合成固定 `no-map` 完整覆盖 IPC SHM；BOOT INFO 只有 `reusable` 和 `/memreserve/` 区，且另一个完整 `no-map` 节点被停用，因此报告 `BOOT INFO=none`。串口日志还观察到按键后的区间详情。QEMU 没有验证 Umi 的 ABL 指针、真机 EFI 表或实体按键。没有构建 Linux 或内核包，没有跑 CI、访问手机、启动 Linux EFI Stub 或调用 `ExitBootServices()`。上文 80 MiB Linux FAT 未合入。
+
+| 归档产物 | SHA-256 |
+| --- | --- |
+| `LinuxFdtDiag.efi`（FAT 内 `EFI/BOOT/BOOTAA64.EFI`） | `0abe24f6b94a56da80848ba72c8bc3e6c3dade27ffda2a678acd08d00d8a4ac7` |
+| `Mu-umiLinux-linuxdtb-fdt-audit.img` | `141d9f5ef6c1169daa0f037c6e78e89affb0f09b0003f4fd193a0c7ae3792722` |
+
+本地归档 `D:\fnnas-evidence-archive\uefi-fdt-audit-20261204`。`package.log` 独立重算 Android v2 image ID、验证 FAT 和应用回读，并确认基于真机 `dd4aebb1…` 镜像只改 8 MiB RAM FAT 与 Android image ID。真机试验需先获授权并做 bootloader Fastboot 预检，只临时启动该诊断镜像；先拍 `UMI_FDT_AUDIT v1` 首屏，再视实体按键响应拍明细。没有首屏就记为未观察到探针执行，不刷分区，不启动 Linux。
+
+### 真机已下发一次：主机记录（2026-12-04 15:46，Asia/Shanghai）
+
+用户已进入 Fastboot 并授权一次临时启动。预检只枚举到历史同一台设备，报告 `product=umi`、`unlocked=yes`、`is-userspace=no`；现场重算镜像 SHA-256 与上表一致。15:46:53 收到 `Booting OKAY`。相对提交 +1.670 s，Fastboot 从 Windows PnP 消失；35 秒观察中共 380 个样本，结束时未回到 Fastboot。未调用 `flash`、`erase` 或 `reboot`。上述只证明主机传输及 USB 枚举变化；仅凭这段日志不能确认探针执行；真机首屏见下。
+
+本地原始归档 `D:\fnnas-evidence-archive\uefi-fdt-audit-device-20261204-154652`；`host.log` SHA-256 `768f02037d9496f8ad0bdf0f59e95f950c7f477f20c182c2c5001ee0810564b0`，`fdt-audit-pnp.tsv` SHA-256 `e320f1d1c507366e6612a555b6113f4595e315016e45ca31efc5c44bd0fd0e31`；完整清单见该目录 `SHA256SUMS`。
+
+### 真机首屏：ABL 的运行时 FDT 有效，EFI 未发布 FDT
+
+用户提供的首屏照片显示 `UMI_FDT_AUDIT v1`，确认这次 AArch64 EFI 应用在 Umi 上运行，不再只靠 Fastboot 应答推断。原照 `fdt-audit-summary.jpg` SHA-256 `3c3967de738485c6475af8500a3e9915e41e4c8163d710b552e8c20ea95a89be`；外部归档含仅旋转、裁切、放大的审阅副本 `fdt-audit-summary-crop.png`。前摄开孔挡住 x0 地址的一部分，不据此抄录完整地址。
+
+| 首屏 | 可确认的结果 |
+| --- | --- |
+| `ABL ... header OK`；`ABL bytes=527713 crc32=17A6414F` | 从 entry-argument HOB 读取并解析了运行时 FDT；大小与包装中静态 DTB 不同。CRC32 是探针对完整 `totalsize` 字节的读回摘要，不是导出的原始 DTB。 |
+| `ABL RAM tuples=3 IPC SHM=no-map BOOT INFO=no-map` | 每个目标区间均被 ABL FDT 中一个启用、固定且非 `reusable` 的 `no-map` 元组完整覆盖；3 个是探针读取的非零 RAM 元组数，不是 RAM 审计结论。 |
+| `EFI FDT GUID ... =0`；`not published`；`Comparison: unavailable` | 这个已启动的 FD 没有为 Linux 的正常 EFI FDT 查找路径发布条目。不是 EFI 和 ABL 两份设备树内容不同，也不是 EFI 已发布一份但校验失败。 |
+
+本轮确认了**运行时树有这两段保留、当前固件没有交给 EFI 应用**。实体键和区间明细页仍待观察。下一个固件诊断门槛是以经校验的 ABL FDT 副本发布唯一 EFI FDT 条目并复核两段保留，同时在 EFI 内存描述符上解决原 `BootServicesData` 冲突。外层 8 MiB FAT 的 `/chosen/linux,initrd-*` 不能作为内核 initramfs。未验证 Linux EFI Stub 或 `ExitBootServices()`；fnOS/OTA 结果不变。
+
+### 自行重启后回到已安装的 fnOS
+
+用户报告拍摄后未按键，设备自行重启。2026-12-04 15:56:32（Asia/Shanghai），主机通过同机 USB NCM 对既有 WebUI 做只读请求，收到 `HTTP 200` 和标题 `飞牛 fnOS`。这是恢复观察时刻，不是重启时刻；未捕捉到复位原因。探针没有主动请求复位，但锁定 Mu Basecore 的 `BmBoot.c` 在 `StartImage()` 前设有 300 秒 UEFI watchdog，等待按键时超时是可能原因，尚未证实。本轮没有验证由 UEFI EFI Stub 引导 fnOS，也没有验证物理按键或明细页。
+
+归档 `recovery-host.log` SHA-256 `c8badecad191a3518b8e5c456dcfd90372846e623b3c310a00e2531e9060a772`。
+
+归档 `recovery-web.html` SHA-256 `a003a62ee586e9714ee5de6c31a9b4da283d6f3ccb5f397e539f03aad95fa992`。
+
+## FDT 对照探针逆时针横屏版
+
+FDT 探针在 1080×2340 的 GOP 上用 HII 系统字体绘制文字，以 `(x,y) → (y,2339−x)` 将逻辑 2340×1080 画布逆时针旋转 90°。每页重绘，明细续页重印区间标题。图形输出出错时回退到 EFI 文本控制台。此实现只覆盖 FDT 探针界面，UEFI 启动标志和菜单旋转待单独实现。
+
+QEMU 8.2.2 的串口烟测复核了文本回退和 FDT 结果。另用 `virtio-gpu-pci,xres=1080,yres=2340` 驱动 EFI GOP 和 HII 字体，截取首屏和两页明细。原始截图为 1080×2340，审阅副本按手机横拿方向旋转至 2340×1080。检查了文字边界、清屏和重复标题。QEMU 通过虚拟串口注入按键。CSOT 面板的显示方向、前摄开孔附近的文字位置和实体按键仍待真机观测。
+
+构建沿用 FnNAS 基线 `9bb9ecaeed7a4452db54dac50953f8a68058b4da` 加本地源码，Mu 源码为 `48bc41218c480519bfd299c22205f44e418df9d0`，配置为 `umiLinux DEBUG CLANGPDB AARCH64`。从实测 `dd4aebb1…` 诊断镜像封装，独立重算 Android v2 ID，并验证除了 8 MiB RAM FAT 和该 ID 外，其余字节与基准一致。通过 FAT 完整性和 EFI 文件回读检查。
+
+| 归档产物 | SHA-256 |
+| --- | --- |
+| `LinuxFdtDiag.efi` | `bd56dd4a8b0304b64bb2afb93501d78f1452fe5dce6b5d50d0a2e4b717cd4606` |
+| `Mu-umiLinux-linuxdtb-fdt-landscape.img` | `182742b24e298e2805e59c22d4c20b02f5ff0b8d6ace5d53b78afd285cdc2a78` |
+
+外部归档为 `D:\fnnas-evidence-archive\uefi-fdt-landscape-20261204`，内含源码快照、构建与封装日志、QEMU 截图和摘要。本轮没有启动或重启手机。
+
+### 横屏版真机临时启动的主机记录（2026-12-04 16:19，Asia/Shanghai）
+
+校验镜像 SHA-256 后，预检确认仅连接一台 Umi，`product=umi`、`unlocked=yes`、`is-userspace=no`。一次定向 `fastboot boot` 于 16:19:31 返回 `Booting OKAY`。发起后约 1.594 秒，Windows PnP 首次观测到该 Fastboot 设备消失。约 35 秒内共采集 372 个样本，结束时未枚举到 Fastboot。操作只涉及临时启动。真机横屏、前摄开孔附近的文字和实体键翻页需以屏幕观察确认。
+
+原始归档 `D:\fnnas-evidence-archive\uefi-fdt-landscape-device-20261204-161930`。`host.log` SHA-256 `7a527fcb8ab93122637cb806de687ec0bc108aaf741bd8e61d3ecbf7b780861a`，`fdt-landscape-pnp.tsv` SHA-256 `f647a1d3598120a087d69c9edd45dd371534a45a2c501b816c55ceb40af0b22c`。
+
+### 横屏版真机照片
+
+用户补充的图 1–4 依次是首屏摘要和三页 `ABL ranges [start,end)`。图 2–3 底部为 `Press any key for more ranges.`，图 4 为 `End of read-only audit. Press any key to return.`。用户确认在探针内音量上、下的效果相同，均向前翻页；实测在末页按音量上后出现先前照片中的 `Please select boot device` 菜单。这仅描述探针的按任意键逻辑，不代表启动菜单中的按键行为。手机横放且 USB 口在左时，探针文字方向正常，右上角前摄开孔避开了正文。三页明细均重印标题，先前拍到的固件菜单仍以手机的竖屏方向绘制。
+
+本次首屏报告 ABL FDT 为 `527685` 字节、CRC32 `49C89CDB`，并记录 3 条 RAM 元组。IPC SHM 与 BOOT INFO 均报告 `no-map`，明细页可见对应的 `memory@80000000` 与 `xbl-aop@80600000`。EFI FDT GUID 条目仍为 `0`。与 15:46 那次的 `527713` 字节、CRC32 `17A6414F` 相比，两次运行时 FDT 的大小和摘要不同，变化字段尚未定位。
+
+原图与审阅裁图位于同一外部归档。`landscape-summary.jpg`、`landscape-ranges-1.jpg`、`landscape-ranges-2.jpg`、`boot-menu.jpg` 为原图。`sequence-01-summary.jpg` 至 `sequence-04-ranges-3.jpg` 为补拍的连续页面。`*-crop.png` 为审阅副本，菜单副本额外旋转 180° 以便阅读。全部文件的 SHA-256 均已记入 `SHA256SUMS`。
+
+## UEFI Logo 与启动菜单横屏（真机已确认）
+
+`umiLinux DEBUG CLANGPDB AARCH64` 从 UEFI `48bc41218c480519bfd299c22205f44e418df9d0` 与 Mu Basecore `cfb93724a06ff86ff5ba971413368a7809ee42a5` 构建；FnNAS 基线 `9bb9ecaeed7a4452db54dac50953f8a68058b4da` 加本地未提交改动。候选沿用旧真机镜像的 BootShim、静态 CSOT DTB（`ebce30e2…`）和含横屏探针的 8 MiB RAM FAT，只替换解压后的 UEFI FD 并重新封装核验 Android v2 ID。构建脚本默认镜像的 DTB（`7a053c85…`）未使用。未构建新 Linux 内核。
+
+主机解开候选 FD 的 LZMA 固件卷，核实其中是 Umi 私有 GraphicsConsoleDxe（没有原驱动）、两张 BMP 资源均逐像素等于原版逆时针旋转 90° 的结果；GOP 转接层通过 ASan/UBSan 夹具测试，不修改公开 GOP 或按键映射。UEFI 接管之前 ABL 显示的厂商 Logo 不在修改范围。
+
+归档 `D:\fnnas-evidence-archive\uefi-landscape-ui-20261204`，`Mu-umiLinux-landscape-ui-fdt.img` 的 SHA-256 为 `6727cae1f9a4b6490cd01d41f96c9ca071d8adf3121e538d0c2ab6cdda8df532`。本节两次启动均为 RAM 临时启动，不刷写，不由此放行 Linux EFI 交接。
+
+### 新版横屏 UI 单次临时启动（2026-12-04 17:06，Asia/Shanghai）
+
+用户确认后，主机核验镜像 SHA-256，只枚举到目标 Umi，`product=umi`、`unlocked=yes`、`is-userspace=no`。单次 `fastboot boot` 于 17:06:02 返回 `Booting OKAY`。发起后约 1.670 秒 Fastboot USB 枚举消失，随后约 35 秒内未重新枚举到 Fastboot（380 个 PnP 样本）。未调用 `flash`、`erase` 或 `reboot`，未重试。这个结果只证明 ABL 接受临时启动及 USB 状态变化，不能证明 UEFI Logo、探针或菜单已正常显示。
+
+主机日志与原始 PnP 采样归档 `D:\fnnas-evidence-archive\uefi-landscape-ui-device-20261204-170602`；`SHA256SUMS` 已回读全数 3 项。旧版探针图 1–4 不作为该候选的屏幕证据。
+
+### 复测与真机照片（2026-12-04 17:11，Asia/Shanghai）
+
+用户因第一次没留意屏幕，请求用同一镜像再次临时启动。设备已重新枚举到 bootloader Fastboot；再次核对候选 SHA-256、目标 Umi 与解锁状态后，只发起一次 `fastboot boot`。17:11:57 返回 `Booting OKAY`；发起后约 1.675 秒 Fastboot USB 枚举消失，约 35 秒内未重新枚举到 Fastboot（380 个 PnP 样本）。没有刷写或再次重试。
+
+用户确认横屏。照片 1 显示 `Project Silicium` 的 UEFI Logo，照片 2 显示 `Please select boot device` 菜单。两张文字均在同一横屏方向正立，与此前探针的逆时针 90° 方向一致。此次两张照片不覆盖 ABL 厂商 Logo、`NoBootOS.bmp` 提示、菜单上下键导航，也没有重拍新版探针四页。旧版探针四页横屏有独立真机证据，不用本次照片替代。
+
+本地归档 `D:\fnnas-evidence-archive\uefi-landscape-ui-device-20261204-171157`。原样保存 `uefi-logo-landscape.jpg` 与 `uefi-boot-menu-landscape.jpg`，包括照片与启动日志在内的 `SHA256SUMS` 已回读全数 5 项。
