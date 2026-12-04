@@ -10,7 +10,7 @@
 #include "LandscapeConsole.h"
 #include "RelayBoard.h"
 
-VOID (*gDiagSeal)(CONST RELAY_CHECK *, BOOLEAN);
+BOOLEAN (*gDiagSeal)(CONST RELAY_CHECK *, BOOLEAN);
 
 #define BOOT_START  0xA0000000ULL
 #define BOOT_END    0xB0000000ULL
@@ -166,12 +166,11 @@ Inspect (IN CONST MAP *Map, IN UINT64 Address, IN BOOLEAN Abl, OUT TREE *Tree)
 }
 
 STATIC BOOLEAN
-NextPage (VOID)
+NextPageKey (OUT EFI_INPUT_KEY *Key)
 {
-  EFI_INPUT_KEY  Key;
   UINTN          Event;
 
-  if ((gST->ConIn == NULL) || (gST->ConIn->WaitForKey == NULL)) {
+  if ((Key == NULL) || (gST->ConIn == NULL) || (gST->ConIn->WaitForKey == NULL)) {
     return FALSE;
   }
 
@@ -179,7 +178,14 @@ NextPage (VOID)
     return FALSE;
   }
 
-  return !EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &Key));
+  return !EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, Key));
+}
+
+STATIC BOOLEAN
+NextPage (VOID)
+{
+  EFI_INPUT_KEY  Key;
+  return NextPageKey (&Key);
 }
 
 STATIC BOOLEAN
@@ -464,11 +470,12 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 {
   MAP                Map = { 0 };
   TREE               Abl = { 0 }, Efi = { 0 };
+  EFI_INPUT_KEY      Key;
   EFI_HOB_GUID_TYPE  *Hob;
   VOID               *HobList;
   UINT64             AblAddress = 0, EfiAddress = 0;
   UINTN              I, Matches = 0;
-  BOOLEAN            SameBytes, IpcReserved, BootReserved, Passed;
+  BOOLEAN            SameBytes, IpcReserved, BootReserved, Passed, RelayReady;
   CONST CHAR16       *AblState, *EfiState;
 
   (VOID)ImageHandle;
@@ -548,14 +555,29 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     gDiagQuiet = TRUE;
     Complete = ListRanges (&Abl, &Efi, SameBytes);
     gDiagQuiet = FALSE;
-    gDiagSeal (&Check, Complete);
+    RelayReady = gDiagSeal (&Check, Complete);
+  } else {
+    RelayReady = FALSE;
   }
   DiagPrint (L"Press any key for ranges.\r\n");
   if (NextPage ()) {
     DiagConsolePage ();
     if (ListRanges (&Abl, &Efi, SameBytes)) {
-      DiagPrint (L"End of read-only audit. Press any key to return.\r\n");
-      NextPage ();
+      if (RelayReady) {
+        DiagPrint (L"End of read-only audit. Hold Volume Down to warm-reset to ABL Fastboot.\r\n");
+        if (NextPageKey (&Key) && (Key.ScanCode == SCAN_DOWN)) {
+          DiagPrint (L"Requesting EFI_RESET_WARM; keep Volume Down held until Fastboot appears.\r\n");
+          gST->RuntimeServices->ResetSystem (EfiResetWarm, EFI_SUCCESS, 0, NULL);
+          DiagPrint (L"EFI_RESET_WARM returned; check the Umi reset diagnostics. Press any key to return.\r\n");
+          NextPage ();
+        } else {
+          DiagPrint (L"Warm reset not requested. Press any key to return.\r\n");
+          NextPage ();
+        }
+      } else {
+        DiagPrint (L"End of read-only audit. Press any key to return.\r\n");
+        NextPage ();
+      }
     }
   }
 

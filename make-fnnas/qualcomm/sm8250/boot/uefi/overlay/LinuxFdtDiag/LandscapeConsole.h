@@ -12,7 +12,7 @@ typedef struct {
   UINT64       MapPage;
   UINT32       MapType;
 } RELAY_CHECK;
-extern VOID (*gDiagSeal)(CONST RELAY_CHECK *Check, BOOLEAN Complete);
+extern BOOLEAN (*gDiagSeal)(CONST RELAY_CHECK *Check, BOOLEAN Complete);
 
 VOID DiagConsoleStart (VOID);
 VOID DiagConsolePage (VOID);

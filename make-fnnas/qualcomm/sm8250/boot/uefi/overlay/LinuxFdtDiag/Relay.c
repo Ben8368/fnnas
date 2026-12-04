@@ -44,7 +44,7 @@ Record (CONST CHAR16 *Text, UINTN Length)
   mUsed += Length + 3;
 }
 
-STATIC VOID
+STATIC BOOLEAN
 Seal (CONST RELAY_CHECK *Check, BOOLEAN Complete)
 {
   CHAR8  Header[HEADER_SPACE];
@@ -63,11 +63,11 @@ Seal (CONST RELAY_CHECK *Check, BOOLEAN Complete)
     if (Check->MapError != NULL) {
       DiagPrint (L"EFI page=%08lx type=%u (type only for M2/M3)\r\n", Check->MapPage, Check->MapType);
     }
-    return;
+    return FALSE;
   }
   if (EFI_ERROR (gBS->CalculateCrc32 (&mFrame[HEADER_SPACE], mUsed, &Crc))) {
     DiagPrint (L"USB replay NOT saved: L4-crc\r\n");
-    return;
+    return FALSE;
   }
   Id = GetPerformanceCounter ();
   H = AsciiSPrint (Header, sizeof (Header), "%cUFD1 BEGIN %016lx %u %08x%c", '\n', Id, (UINT32)mUsed, Crc, '\n');
@@ -76,9 +76,10 @@ Seal (CONST RELAY_CHECK *Check, BOOLEAN Complete)
   Total = H + mUsed + F;
   if (SerialPortWrite ((UINT8 *)&mFrame[HEADER_SPACE - H], Total) != Total) {
     DiagPrint (L"USB replay NOT saved (console write failed).\r\n");
-    return;
+    return FALSE;
   }
-  DiagPrint (L"USB replay ID %016lx (warm reboot to reader).\r\n", Id);
+  DiagPrint (L"USB replay ID %016lx (Volume Down + EFI_RESET_WARM to reader).\r\n", Id);
+  return TRUE;
 }
 
 EFI_STATUS EFIAPI
