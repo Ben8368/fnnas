@@ -26,7 +26,7 @@
    & $fb -s $s boot $recorder
    ```
 
-3. 在摘要上记下 `USB replay ID` 后的 16 位十六进制数。**不用翻页或拍照**。看到 `NOT saved` 就停止，不要把上次日志当本次。直接温重启回 bootloader Fastboot，中间不要断电或先进 fnOS。再次完成第 2 步的身份检查，然后运行 `& $fb -s $s boot $reader`。读取器在 RAM 中启动 Linux，只读挂载 pstore，通过 ACM 反复传输上一轮的审计帧，不提供 shell，保留原先约 35 秒的自动重启。
+3. 在摘要上记下 `USB replay ID` 后的 16 位十六进制数。**不用翻页或拍照**。看到 `NOT saved` 就停止，不要把上次日志当本次。必须由明确调用 `EFI_RESET_WARM` 的固件动作回到 bootloader Fastboot；中间不要断电或先进 fnOS。当前 Umi 启动设备菜单没有温复位选项，长按电源键组合触发的强制重启也未证明会保留完整 ramoops 帧。若候选程序没有显式 `EFI_RESET_WARM` 操作，先停止，不启动读取器。复位后再次完成第 2 步的身份检查，再运行 `& $fb -s $s boot $reader`。读取器在 RAM 中启动 Linux，只读挂载 pstore，通过 ACM 反复传输上一轮的审计帧，不提供 shell，保留原先约 35 秒的自动重启。
 4. 看到 `UFD1 END` 和本轮 ID 后，在第一个终端按 Ctrl+C。运行 `python "$p\boot\uefi\verify-fdt-replay.py" $raw 本轮16位ID "$raw.fdt.txt"`。只有 ID、字节数和 CRC32 全对才输出新文件。**传输完整**和**审计 PASS**是两件事：正确回放的 `INCOMPLETE` 也有诊断价值。
 
 如果 ACM 已连接但报 `no retained frame`，优先排查温重启保留、pstore、是否隔了一次系统启动；如果根本未枚举，先看 `.events`。若已回原系统，可对管理员取出的 `/var/lib/systemd/pstore/console-ramoops-0` 直接运行同一个校验器。记录器封帧之前的崩溃、其他早期固件输出、Linux EFI 交接不在本路径覆盖范围。
@@ -58,3 +58,9 @@
 记录器显示了 `0000000035579C69` 和 `0000000088A2D9BD`。原读取器从 COM7 回传了 16 次 `no retained frame yet`，两个 ID 均未通过完整帧校验。原始字节、串口事件及运行记录保存在 `D:\fnnas-evidence-archive\uefi-usb-relay-abl-board-20261204\device-20261204-190459`。
 
 原读取器只检查了一次 pstore。第 2 步所列的新版读取器会在 RAM 启动期间重试，并分别报告挂载、console 文件和帧的状态。镜像 SHA-256 为 `ff8e0609216cf8ea56c4f9067416161cd63d55a513047db37ed87ce774213b13`，复用上列 CSOT90 内核。封装检查、回放回归和归档 DTBO 第 11 项预检已通过，新版读取器的真机回放待验证。
+
+## UEFI 温复位菜单与第二次读取器尝试（2026-12-04）
+
+设备显示的 `Please select boot device` 菜单只有 `Internal Storage`、`USB Storage`、`UEFI Non-Block Boot Device`、`Power Off` 和 `Exit`，没有 Fastboot 或温复位项。菜单是启动设备选择器；UEFI 的 reset runtime service 不会自动变成菜单选项。与该次 profile 对应的生成源码 `UmiResetSystemLib` 已实现 `ResetSystem(EfiResetWarm)`，分派到 Umi 专用 `BoardReset(1)`，通过 PM8150 PON 类型和 SCM/PS_HOLD 复位；构建日志确认它和 `ResetSystemRuntimeDxe` 被编译。该服务尚未由当前诊断应用显式调用，也没有本机证据证明它会把 ABL 带回 Fastboot。
+
+ID `0000000088767CBF` 的尝试使用了电源键组合强制重启，不应标作已确认的温复位。读取器镜像 SHA-256 `ff8e0609216cf8ea56c4f9067416161cd63d55a513047db37ed87ce774213b13` 通过 `fastboot boot` 启动，COM7 成功连接，但重复报告 `pstore=incomplete-frame` / `no retained frame yet`。采集文件没有完整 `UFD1 BEGIN/END` 帧，主机校验器拒绝该 ID；本次不是回放成功。完整运行记录、串口原始字节和校验结果位于 `D:\fnnas-evidence-archive\uefi-usb-relay-abl-board-20261204\device-20261204-192404`。下一版应从诊断页提供显式的 `EFI_RESET_WARM` 动作，并验证按住音量下键时能否进入 ABL Fastboot，再重试读取器。
