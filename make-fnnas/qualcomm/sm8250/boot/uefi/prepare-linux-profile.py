@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 
 
@@ -51,6 +52,73 @@ def profile_hashes(source: Path, target: Path, config: Path, dtb: Path) -> dict[
     }
 
 
+def replace_once(path: Path, original: str, replacement: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    if text.count(original) != 1:
+        raise SystemExit(f"unexpected pinned source: {path}: {original!r}")
+    path.write_text(text.replace(original, replacement, 1), encoding="utf-8", newline="")
+
+
+def rotate_boot_bitmap(data: bytes) -> bytes:
+    # The pinned logo and no-boot art are square 8-bit bottom-up BMPs.
+    # Keep their palette and size so the firmware uses its existing placement.
+    if (len(data) != 91078 or struct.unpack_from("<2sIII IiiHHIIiiII", data)[:11] !=
+            (b"BM", 91078, 0, 1078, 40, 300, 300, 1, 8, 0, 90000)):
+        raise SystemExit("unexpected format for pinned Umi boot bitmap")
+    start, side = 1078, 300
+    result = bytearray(data)
+    for row in range(side):
+        for col in range(side):
+            # In BMP storage y runs upward, so CCW maps (col,row) to
+            # (side - 1 - row,col). This matches the rotated text on the panel.
+            result[start + col * side + side - 1 - row] = data[start + row * side + col]
+    return bytes(result)
+
+
+def prepare_landscape(source: Path, target: Path, overlay: Path, dsc: Path, fdf: Path,
+                      apriori: Path, dxe: Path, order: Path) -> None:
+    component = "MdeModulePkg/Universal/Console/GraphicsConsoleDxe"
+    relative = "Drivers/UmiGraphicsConsole"
+    driver = target / relative
+    basecore = source / "Mu_Basecore"
+    driver.mkdir()
+    for name in git(basecore, "ls-tree", "--name-only", f"HEAD:{component}").splitlines():
+        data = subprocess.check_output(["git", "-C", str(basecore), "show", f"HEAD:{component}/{name}"])
+        (driver / name).write_bytes(data)
+    for path in overlay.iterdir():
+        shutil.copy2(path, driver / path.name)
+
+    # The shared DSC still builds the upstream module. Only this distinct
+    # board-specific module goes into the Umi firmware volume.
+    replace_once(driver / "GraphicsConsoleDxe.inf", "= GraphicsConsoleDxe\n", "= UmiGraphicsConsoleDxe\n")
+    replace_once(driver / "GraphicsConsoleDxe.inf", "CCCB0C28-4B24-11d5-9A5A-0090273FC14D",
+                 "C3F68C96-76B6-4DE8-B5E4-4DEAA1BDEE44")
+    replace_once(driver / "GraphicsConsoleDxe.inf", "  GraphicsConsole.h\n",
+                 "  GraphicsConsole.h\n  UmiConsoleGop.c\n  UmiConsoleGop.h\n")
+    replace_once(driver / "GraphicsConsole.h", "#include <Protocol/HiiDatabase.h>\n",
+                 '#include <Protocol/HiiDatabase.h>\n#include "UmiConsoleGop.h"\n')
+    replace_once(driver / "GraphicsConsole.h", "  EFI_GRAPHICS_OUTPUT_BLT_PIXEL      *LineBuffer;\n",
+                 "  EFI_GRAPHICS_OUTPUT_BLT_PIXEL      *LineBuffer;\n  UMI_CONSOLE_GOP                    ConsoleGop;\n")
+    replace_once(driver / "GraphicsConsole.c", "  (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)NULL\n};",
+                 "  (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)NULL,\n  { 0 }\n};")
+    replace_once(driver / "GraphicsConsole.c", "  HorizontalResolution = PcdGet32 (PcdVideoHorizontalResolution);",
+                 "  Private->GraphicsOutput = UmiConsoleGop (&Private->ConsoleGop, Private->GraphicsOutput);\n\n"
+                 "  HorizontalResolution = PcdGet32 (PcdVideoHorizontalResolution);")
+    old_inf = f"{component}/GraphicsConsoleDxe.inf"
+    new_inf = f"umiLinuxPkg/{relative}/GraphicsConsoleDxe.inf"
+    for path in (apriori, dxe, order):
+        replace_once(path, old_inf, new_inf)
+    with dsc.open("a", encoding="utf-8", newline="") as stream:
+        stream.write(f"  {new_inf}\n")
+
+    (target / "Resources").mkdir(exist_ok=True)
+    for name in ("BootLogo.bmp", "NoBootOS.bmp"):
+        asset = f"Silicon/Silicium/SiliciumPkg/Include/Resources/{name}"
+        original = subprocess.check_output(["git", "-C", str(source), "show", f"HEAD:{asset}"])
+        (target / "Resources" / name).write_bytes(rotate_boot_bitmap(original))
+        replace_once(fdf, f"SiliciumPkg/Include/Resources/{name}", f"umiLinuxPkg/Resources/{name}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="clean clone fetched with fetch-source.sh")
@@ -85,7 +153,9 @@ def main() -> int:
     linux_config = config.with_name("umiLinux.toml")
     device_dtb = source / "Resources/DTBs/umiLinux.dtb"
     manifest_path = target / "overlay-manifest.json"
-    local_diag = Path(__file__).parent / "overlay/LinuxMemoryMapDiag"
+    overlay = Path(__file__).parent / "overlay"
+    apps = ("LinuxMemoryMapDiag", "LinuxFdtDiag")
+    landscape = overlay / "UmiGraphicsConsole"
     device_dtb_source = Path(__file__).parent.parent / "abl-android-v2/baseline/armbian-baseline-umi-csot.dtb"
     if not device_dtb_source.is_file() or sha256(device_dtb_source) != device_dtb_sha256:
         raise SystemExit(f"missing or mismatched pinned Umi device DTB: {device_dtb_source}")
@@ -93,7 +163,8 @@ def main() -> int:
         "generator": sha256(Path(__file__)),
         "source_lock": sha256(lock_path),
         "device_dtb": device_dtb_sha256,
-        **{path.name: sha256(path) for path in sorted(local_diag.iterdir())},
+        **{f"{app}/{path.name}": sha256(path)
+           for app in (*apps, landscape.name) for path in sorted((overlay / app).iterdir())},
     }
     if any(path.exists() or path.is_symlink() for path in (target, linux_config, device_dtb)):
         if manifest_path.is_file():
@@ -193,7 +264,14 @@ def main() -> int:
     with linux_dxe.open("a", encoding="utf-8", newline="") as stream:
         stream.write("  INF umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
     with linux_dsc.open("a", encoding="utf-8", newline="") as stream:
-        stream.write("\n[Components]\n  umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
+        stream.write("\n[Components]\n")
+        stream.write("  umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
+        # The board's default DebugLib constructs a ramoops-backed serial port.
+        # Do not let the standalone read-only audit initialize or write it.
+        stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/LinuxFdtDiag.inf {\n"
+                     "    <LibraryClasses>\n"
+                     "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
+                     "  }\n")
 
     # Give the generated copy its own filenames and package paths.
     (target / "umi.dec").replace(target / "umiLinux.dec")
@@ -231,10 +309,10 @@ def main() -> int:
 
     shutil.copy2(device_dtb_source, device_dtb)
 
-    diag_dir = target / "Application/LinuxMemoryMapDiag"
-    diag_dir.mkdir(parents=True)
-    for file in local_diag.iterdir():
-        shutil.copy2(file, diag_dir / file.name)
+    for app in apps:
+        shutil.copytree(overlay / app, target / "Application" / app)
+
+    prepare_landscape(source, target, landscape, linux_dsc, linux_fdf, linux_apriori, linux_dxe, apriori_order)
 
     manifests = [
         linux_dsc,
@@ -242,11 +320,12 @@ def main() -> int:
         linux_apriori,
         linux_dxe,
         linux_device_build,
+        target / "Drivers/UmiGraphicsConsole/GraphicsConsoleDxe.inf",
         linux_config,
         apriori_order,
         memory_map,
         device_dtb,
-        *diag_dir.iterdir(),
+        *(path for app in apps for path in (target / "Application" / app).iterdir()),
     ]
     for path in manifests:
         if path.suffix.lower() in {".dsc", ".fdf", ".inc", ".inf"} and FORBIDDEN.search(path.read_text(encoding="utf-8")):

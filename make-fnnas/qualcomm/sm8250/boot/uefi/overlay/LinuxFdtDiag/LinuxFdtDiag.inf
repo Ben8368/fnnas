@@ -1,0 +1,39 @@
+## @file
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = LinuxFdtDiag
+  FILE_GUID = A512F3C6-F2EA-4D95-B5D7-51A875549B02
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.2
+  ENTRY_POINT = UefiMain
+
+[Sources]
+  LinuxFdtDiag.c
+  LandscapeConsole.c
+  LandscapeConsole.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  FdtLib
+  HobLib
+  MemoryAllocationLib
+  PrintLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Guids]
+  gFdtTableGuid
+  gEfiHobListGuid
+  gSiliciumEntryArgHobGuid
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid
+  gEfiHiiFontProtocolGuid
