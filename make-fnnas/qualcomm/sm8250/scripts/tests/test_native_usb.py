@@ -24,6 +24,8 @@ class NativeUsbTests(unittest.TestCase):
             with self.subTest(pid=pid):
                 port = SimpleNamespace(vid=0x1D6B, pid=pid, serial_number="UMI-LOG", device="COM9")
                 self.assertEqual(capture.classify_port(port), ("COM9", False))
+        port.serial_number = "UMI-RAM-PROBE"
+        self.assertEqual(capture.classify_port(port), ("COM9", False))
         port.serial_number = "UMI-JOURNAL"
         self.assertEqual(capture.classify_port(port), ("COM9", False))
         port.serial_number = "UMI-ACM"

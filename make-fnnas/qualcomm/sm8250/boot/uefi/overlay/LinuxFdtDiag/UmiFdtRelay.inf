@@ -1,0 +1,44 @@
+## @file
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = UmiFdtRelay
+  FILE_GUID = 1F83B11C-9E1B-4F8F-B3ED-617B5FF9BB67
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.2
+  ENTRY_POINT = RelayMain
+
+[Sources]
+  Relay.c
+  LinuxFdtDiag.c
+  RelayBoard.c
+  RelayBoard.h
+  LandscapeConsole.c
+  LandscapeConsole.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  TimerLib
+  SerialPortLib
+  BaseLib
+  BaseMemoryLib
+  FdtLib
+  HobLib
+  MemoryAllocationLib
+  PrintLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Guids]
+  gFdtTableGuid
+  gEfiHobListGuid
+  gSiliciumEntryArgHobGuid
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid
+  gEfiHiiFontProtocolGuid
