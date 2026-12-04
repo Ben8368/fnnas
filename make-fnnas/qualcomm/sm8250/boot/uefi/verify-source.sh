@@ -35,10 +35,11 @@ for submodule, expected in lock["submodules"].items():
         found = fields[2] if len(fields) > 2 else "missing"
         raise SystemExit(f"submodule gitlink mismatch: {submodule}: expected {expected}, got {found}")
     marker = path / ".git"
-    if marker.exists():
-        actual = git(path, "rev-parse", "HEAD")
-        if actual != expected:
-            raise SystemExit(f"checked out submodule mismatch: {submodule}: expected {expected}, got {actual}")
+    if not marker.exists():
+        raise SystemExit(f"submodule is uninitialized: {submodule}; use fetch-source.sh")
+    actual = git(path, "rev-parse", "HEAD")
+    if actual != expected:
+        raise SystemExit(f"checked out submodule mismatch: {submodule}: expected {expected}, got {actual}")
     print(f"OK submodule pin {submodule} {expected}")
 
 for submodule, expected in lock.get("nested_submodules", {}).items():
@@ -50,10 +51,11 @@ for submodule, expected in lock.get("nested_submodules", {}).items():
         found = fields[2] if len(fields) > 2 else "missing"
         raise SystemExit(f"nested submodule gitlink mismatch: {submodule}: expected {expected}, got {found}")
     marker = path / ".git"
-    if marker.exists():
-        actual = git(path, "rev-parse", "HEAD")
-        if actual != expected:
-            raise SystemExit(f"checked out nested submodule mismatch: {submodule}: expected {expected}, got {actual}")
+    if not marker.exists():
+        raise SystemExit(f"nested submodule is uninitialized: {submodule}; use fetch-source.sh")
+    actual = git(path, "rev-parse", "HEAD")
+    if actual != expected:
+        raise SystemExit(f"checked out nested submodule mismatch: {submodule}: expected {expected}, got {actual}")
     print(f"OK nested submodule pin {submodule} {expected}")
 
 print(f"OK source {lock['commit']}")

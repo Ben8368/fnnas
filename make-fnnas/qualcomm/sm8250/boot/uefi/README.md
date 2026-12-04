@@ -1,6 +1,6 @@
 # Xiaomi Umi UEFI (experimental)
 
-This directory pins the Umi UEFI source used for a Linux-only port. It does not change the current ABL Android Boot v2 default, build a flashable image, or enable persistent UFS boot. Fastboot RAM boot is the first intended device test.
+This directory builds Linux-only diagnostic UEFI firmware for Xiaomi Mi 10 (Umi). Its Android Boot wrappers are for temporary Fastboot tests. The supported fnOS installation continues to use the separate ABL Android Boot v2 workflow.
 
 ## Locked source
 
@@ -10,19 +10,54 @@ This directory pins the Umi UEFI source used for a Linux-only port. It does not 
 
 The referenced upstream Umi profile is paired with UniXNU and includes `UniXNUPkg` and `DarwinBootPkg`. This project must not build, bundle, or redistribute XNU, IPSW, Apple-only binaries, or Darwin boot components. The upstream Umi package also describes a read-only RAM FAT payload; that is useful for early diagnostics but does not provide persistent UFS storage, GPT discovery, or a tested Linux EFI handoff. Do not reuse its Darwin memory labels or assumptions as a Linux memory map.
 
-`prepare-linux-profile.py` creates a separately named `umiLinux` profile in a disposable pinned source clone. It filters DarwinBoot/UniXNU entries from the generated DSC/FDF/APRIORI inputs, removes unused Apple-oriented diagnostic components, enables the existing Umi GOP/button and RAM payload paths, and adds a small EFI memory-map diagnostic app. The generator emits an input/output digest manifest and stops if a forbidden component reference remains. Example:
+The build entry point prepares the `umiLinux` profile. It filters DarwinBoot and UniXNU references from DSC, FDF and APRIORI, retains the upstream Umi GOP, key and RAM payload drivers, and includes a Linux memory-map diagnostic app. It reuses a generated profile only when the inputs and every generated file still match its manifest. Fetch a fresh clone for a changed or older overlay.
+
+## Build and audit locally
+
+Use Linux x86_64 or aarch64 with Python 3.11 or later. On Ubuntu 24.04 or WSL2, place the disposable UEFI clone on the Linux filesystem. Run the following from the FnNAS checkout.
 
 ```sh
-uefi_tools=make-fnnas/qualcomm/sm8250/boot/uefi
-"$uefi_tools/fetch-source.sh" /tmp/uefi-umi-source
-(cd /tmp/uefi-umi-source && ./setup_env.sh -p apt)
-python3 "$uefi_tools/prepare-linux-profile.py" /tmp/uefi-umi-source
-"$uefi_tools/build-linux-ram-experiment.sh" /tmp/uefi-umi-source
+uefi_tools="$PWD/make-fnnas/qualcomm/sm8250/boot/uefi"
+source_dir="$HOME/uefi-umi-source"
+sudo apt-get update
+sudo apt-get install -y dosfstools mtools
+"$uefi_tools/fetch-source.sh" "$source_dir"
+(cd "$source_dir" && ./setup_env.sh -p apt)
+export PATH="$HOME/.local/bin:$PATH"
+"$uefi_tools/build-linux-ram-experiment.sh" "$source_dir" "$HOME/umi-uefi-attempt-01"
+python3 "$uefi_tools/package-ram-experiment.py" "$HOME/umi-uefi-attempt-01" --verify-only
+(cd "$HOME/umi-uefi-attempt-01" && sha256sum -c SHA256SUMS)
 ```
 
-The generated profile is diagnostic-only. Its Fastboot-loaded wrapper is Android Boot v2: the compressed BootShim/UEFI payload occupies the kernel section and the pinned Umi DTB occupies the independent v2 DTB section. The generator derives this from the pinned upstream configuration rather than changing the fetched source. The build script checks the header, section layout, compressed kernel signature, and exact DTB bytes before accepting an image. This experiment does not write any device partition or alter the proven Android Boot v2 default path.
+The output directory must be new. If omitted, the script creates a fresh `umiLinux-run.*` directory under the UEFI source clone. Each build retains the compiler log, packaging audit, source and patch digests, overlay manifest, FD, BootShim, DTB, FAT image and `SHA256SUMS`. The payload contains firmware only, so Linux kernel SHA, kernel package, fnOS and OTA results belong to later tests.
 
-The upstream `Building.md` recommends Linux for this UEFI builder. The Linux-only Umi overlay is still experimental until it builds from a clean pinned clone and passes static FV inspection, Fastboot RAM boot, and on-device memory-map review.
+## Wrapper comparison
+
+All four images contain byte-identical BootShim, firmware, CSOT DTB and 8 MiB FAT16 ramdisk inputs. The FAT volume label is `UMIDIAG` and `README.TXT` provides a file to look for from the EFI Shell once the RAM disk is mapped. The wrapper audit verifies page alignment, header load addresses, the Android image ID and the exact section bytes, including the decompressed BootShim and firmware.
+
+| Image suffix | Page size | Kernel / ramdisk / DTB header address | DTB placement |
+| --- | ---: | --- | --- |
+| `v1-2048` | 2048 | `0x10008000` / `0x11000000` / absent | After the gzip stream, inside the kernel section |
+| `v2-2048` | 2048 | `0x10008000` / `0x11000000` / `0x11f00000` | Separate section |
+| `v2-4096-upstream-addresses` | 4096 | `0x10008000` / `0x11000000` / `0x11f00000` | Separate section |
+| `v2-4096-abl-addresses` | 4096 | `0x00008000` / `0x01000000` / `0x01f00000` | Separate section |
+
+Compare the two 4096 v2 images to isolate the header address base, and the two v2 images with upstream addresses to isolate page size. The two 2048 images isolate the v1/v2 wrapper and its DTB placement. The ABL addresses come from the existing qualified Linux wrapper. These are header fields. The firmware's actual entry DTB and initrd locations are established by ABL on the device. The v1 image follows the upstream wrapper shape using the FnNAS Linux-only firmware and CSOT DTB. [Pinned upstream Umi experiment log](https://github.com/reAAAq/uefi-umi/blob/48bc41218c480519bfd299c22205f44e418df9d0/Platforms/Xiaomi/umiPkg/README.md)
+
+## Device evidence
+
+On a Umi already in bootloader Fastboot, record `fastboot getvar product`, `unlocked` and `is-userspace` before each temporary test. Use `fastboot boot <image>` for one image at a time. Record the image SHA-256, whether Fastboot disconnects, the screen state, key response and which progress markers survive in pstore after a warm reboot. Read `/sys/fs/pstore/` from the recovered system with an account that can access it. A Fastboot `OKAY` records the command acknowledgement. Confirm takeover using on-device output.
+
+| Last observed evidence | Next stage to inspect |
+| --- | --- |
+| ABL Fastboot still answering, with no new UEFI trace | Wrapper and ABL handoff, and whether pstore retained the attempt |
+| `UMI0` | BootShim FD copy |
+| `UMI1` | Jump to the FD and SEC |
+| SEC or PEI | MMU, HOB and DXE transition |
+| DXE with a black screen | GOP, console and display |
+| Menu or EFI Shell | Keys, `UMIDIAG` volume and the EFI memory-map diagnostic |
+
+The inherited memory descriptors are specific to the upstream test setup. Compare the actual Umi memory size, FDT/SMEM ranges, reserved memory and EFI memory map before testing Linux EFI Stub and `ExitBootServices`.
 
 ## Acceptance gates
 
@@ -30,8 +65,8 @@ The upstream `Building.md` recommends Linux for this UEFI builder. The Linux-onl
 | --- | --- |
 | Source/submodule pinning and license provenance | Pinned; fetch helper added |
 | Linux-only DSC/FDF and Umi overlay | Generated from pinned source; explicit required nested submodule pins added; UEFI build succeeded |
-| BootShim Android Boot v2 packaging | Built and statically verified with separate DTB; prior v1 image is invalid and must not be reused |
-| Fastboot RAM boot | Command returned OKAY, but the phone remained in ABL Fastboot after 15 seconds; UEFI takeover is unconfirmed |
+| Archived experimental wrappers | The older v1 and v2 artifacts both used 2048-byte pages and a five-byte placeholder ramdisk |
+| Fastboot RAM boot | The archived v2 transfer returned OKAY and ABL Fastboot still answered after 15 seconds. The archived v1 attempt reported a black screen. UEFI takeover remains unconfirmed |
 | GOP and physical-key inventory | Existing upstream drivers included by profile generator; not qualified in a Linux-only build |
 | Memory map | Diagnostic app and upstream descriptor map included; Linux handoff map not audited |
 | EFI diagnostic app | Compiled into the experimental FV; not yet run on device |
