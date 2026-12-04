@@ -61,12 +61,18 @@
 
 ## UEFI 温复位菜单与第二次读取器尝试（2026-12-04）
 
-设备显示的 `Please select boot device` 菜单只有 `Internal Storage`、`USB Storage`、`UEFI Non-Block Boot Device`、`Power Off` 和 `Exit`，没有 Fastboot 或温复位项。菜单是启动设备选择器；UEFI 的 reset runtime service 不会自动变成菜单选项。与该次 profile 对应的生成源码 `UmiResetSystemLib` 已实现 `ResetSystem(EfiResetWarm)`，分派到 Umi 专用 `BoardReset(1)`，通过 PM8150 PON 类型和 SCM/PS_HOLD 复位；构建日志确认它和 `ResetSystemRuntimeDxe` 被编译。该服务尚未由当前诊断应用显式调用，也没有本机证据证明它会把 ABL 带回 Fastboot。
+设备显示的 `Please select boot device` 菜单只有 `Internal Storage`、`USB Storage`、`UEFI Non-Block Boot Device`、`Power Off` 和 `Exit`，没有 Fastboot 或温复位项。菜单是启动设备选择器；UEFI 的 reset runtime service 不会自动变成菜单选项。与该次 profile 对应的生成源码 `UmiResetSystemLib` 已实现 `ResetSystem(EfiResetWarm)`，分派到 Umi 专用 `BoardReset(1)`，通过 PM8150 PON 类型和 SCM/PS_HOLD 复位；构建日志确认它和 `ResetSystemRuntimeDxe` 被编译。原诊断应用没有显式调用该服务，所以菜单不显示温复位操作；下述候选应用增加了显式调用并完成真机验证。
 
 ID `0000000088767CBF` 的尝试使用了电源键组合强制重启，不应标作已确认的温复位。读取器镜像 SHA-256 `ff8e0609216cf8ea56c4f9067416161cd63d55a513047db37ed87ce774213b13` 通过 `fastboot boot` 启动，COM7 成功连接，但重复报告 `pstore=incomplete-frame` / `no retained frame yet`。采集文件没有完整 `UFD1 BEGIN/END` 帧，主机校验器拒绝该 ID；本次不是回放成功。完整运行记录、串口原始字节和校验结果位于 `D:\fnnas-evidence-archive\uefi-usb-relay-abl-board-20261204\device-20261204-192404`。
 
 ## UEFI 温复位候选（2026-12-04）
 
-`Umi-fdt-warm-reset.img` 基于已真机启动的 FDT publication wrapper `b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760`，只替换 RAM FAT 中的 relay EFI 应用和 Android image ID；BootShim、Silicium FD、静态 CSOT DTB、内核和 initramfs 保留。新应用只在回放帧成功封存后，于审计最后一页响应 `SCAN_DOWN`，调用 `gRT->ResetSystem(EfiResetWarm, ...)`。锁定 Umi `UmiButtonsDxe` 将音量下键映射为 `SCAN_DOWN`。设备端复位与 pstore 保留仍待真机验证。
+`Umi-fdt-warm-reset.img` 基于已真机启动的 FDT publication wrapper `b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760`，只替换 RAM FAT 中的 relay EFI 应用和 Android image ID；BootShim、Silicium FD、静态 CSOT DTB、内核和 initramfs 保留。新应用只在回放帧成功封存后，于审计最后一页响应 `SCAN_DOWN`，调用 `gRT->ResetSystem(EfiResetWarm, ...)`。锁定 Umi `UmiButtonsDxe` 将音量下键映射为 `SCAN_DOWN`。设备实测结果见下节。
 
 候选 SHA-256 `7d98e119599cc39f6855c7954ed07de19ef4e45e3cd229ed2c375e4802b7cd4f`；relay EFI SHA-256 `63f9f55a3c9c7bc93bb9e6f7ce735f35b4721b7ef4a7bf4cce718720dc943c60`。FnNAS 基线 `f9aadc8ccbc35bcddd21eed700aebdcf0be063cc` 加归档工作区补丁；UEFI source `48bc41218c480519bfd299c22205f44e418df9d0`；profile `umiLinux DEBUG CLANGPDB AARCH64`，firmware-only；复用 Linux `4700e3adf3b24b39dd4929e9c6d62811ba3ccea8`、CSOT90、包 `5971a185589196093eb6894a936f4ddf91ce5cafcf2d55023b52130a3fbce54f`，没有新构建内核。新应用构建成功，QEMU 主机 AAVMF 上的非 Umi relay 拒写检查通过，stock DTBO 第 11 项 `--protect-live` 预检通过。构建、封装、校验、补丁和输入摘要位于 `D:\fnnas-evidence-archive\umi-uefi-warm-reset-20261204`。
+
+## 候选镜像实机验证（2026-12-04）
+
+设备显示完整回放 ID `00000000AAF9E282`。在审计末页按住音量下键后，用户确认设备回到 Fastboot，验证了这次是 UEFI `EfiResetWarm` 流程，而非此前的电源键强制重启。随后对已核验的 `umi` / `unlocked=yes` 设备运行 `fastboot boot` 启动 pstore reader；命令返回 `OKAY`，未执行刷写。USB 回放校验器以该 ID 验证出完整帧；FDT 审计为 PASS，ABL 和 EFI 数据均为 527685 字节、CRC32 `FC1DE373`，不同指针且内容一致。该审计只覆盖一个固定 tuple，REUSE/CMA/MEMRSV 不在覆盖范围内。
+
+reader 结束后 USB ACM 断开，主机在 24 秒内未枚举 Fastboot 或 ADB；用户随后确认设备已回到 fnOS。完整物理运行记录、原始串口字节、事件日志、校验报告和 SHA256SUMS 位于 `D:\fnnas-evidence-archive\umi-uefi-warm-reset-20261204\device-20261204-201253`。`outcome.txt` 记录了运行结果及 reader 结束后的设备状态。
