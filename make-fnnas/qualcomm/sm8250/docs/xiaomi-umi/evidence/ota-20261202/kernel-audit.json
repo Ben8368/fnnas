@@ -1,0 +1,19 @@
+{
+  "missing": [
+    "need linux-image-6.18.18.c1276-trim.deb",
+    "need linux-headers-6.18.18.c1276-trim.deb",
+    "need linux-modules-trim-6.18.18.c1276-trim.deb"
+  ],
+  "ota_transaction": {
+    "log_sha256": "60d04e96e49650cd8526b537a7e87699d0bbd94f238ffa5f245194ed411bb613",
+    "reported_success": [
+      "linux-image-6.18.18.c1276-trim",
+      "linux-headers-6.18.18.c1276-trim",
+      "linux-modules-trim-6.18.18.c1276-trim"
+    ]
+  },
+  "packages": {},
+  "schema": 1,
+  "status": "incomplete",
+  "target_release": "6.18.18.c1276-trim"
+}
