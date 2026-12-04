@@ -28,4 +28,4 @@
 
 本 Fork 适配小米 10 原生 fnOS。镜像操作使用 `./renas -b xiaomi-umi`，Linux 6.18.y 内核构建使用 `./rekernel -b xiaomi-umi`。两个入口均显式选择 `xiaomi-umi`。板级定义记录目标设备的引导与存储参数。
 
-[板级定义](boards/xiaomi-umi.yml) · [SM8250 构建实现](qualcomm/sm8250/README.md) · [机型文档](../docs/qualcomm/sm8250/xiaomi-umi/README.md)
+[板级定义](boards/xiaomi-umi.yml) · [SM8250 构建实现](qualcomm/sm8250/README.md) · [机型文档](qualcomm/sm8250/docs/xiaomi-umi/README.md)
