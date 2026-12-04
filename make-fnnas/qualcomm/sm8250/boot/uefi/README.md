@@ -46,6 +46,8 @@ Compare the two 4096 v2 images to isolate the header address base, and the two v
 
 ## Device evidence
 
+The [2026-12-04 Umi comparison](../../docs/xiaomi-umi/evidence/uefi-wrapper-20261204/README.md) records the device results and the SHA-256 of each tested image. UEFI takeover remains unconfirmed.
+
 On a Umi already in bootloader Fastboot, record `fastboot getvar product`, `unlocked` and `is-userspace` before each temporary test. Use `fastboot boot <image>` for one image at a time. Record the image SHA-256, whether Fastboot disconnects, the screen state, key response and which progress markers survive in pstore after a warm reboot. Read `/sys/fs/pstore/` from the recovered system with an account that can access it. A Fastboot `OKAY` records the command acknowledgement. Confirm takeover using on-device output.
 
 | Last observed evidence | Next stage to inspect |
