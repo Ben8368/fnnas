@@ -2,6 +2,8 @@
 
 This directory builds Linux-only diagnostic UEFI firmware for Xiaomi Mi 10 (Umi). Its Android Boot wrappers are for temporary Fastboot tests. The supported fnOS installation continues to use the separate ABL Android Boot v2 workflow.
 
+For USB recovery of the FDT audit without photographing the pages, see [Umi USB replay](usb-replay.md).
+
 ## Locked source
 
 `source-lock.json` fixes `reAAAq/uefi-umi` at `48bc41218c480519bfd299c22205f44e418df9d0` and every checked-out submodule. Run `./fetch-source.sh /path/to/uefi-umi` to clone that exact tree. The source retains its BSD-2-Clause-Patent license and copyright notices; it is fetched as a dependency rather than copied into this repository.
@@ -10,7 +12,7 @@ This directory builds Linux-only diagnostic UEFI firmware for Xiaomi Mi 10 (Umi)
 
 The referenced upstream Umi profile is paired with UniXNU and includes `UniXNUPkg` and `DarwinBootPkg`. This project must not build, bundle, or redistribute XNU, IPSW, Apple-only binaries, or Darwin boot components. The upstream Umi package also describes a read-only RAM FAT payload; that is useful for early diagnostics but does not provide persistent UFS storage, GPT discovery, or a tested Linux EFI handoff. Do not reuse its Darwin memory labels or assumptions as a Linux memory map.
 
-The build entry point prepares the `umiLinux` profile. It filters DarwinBoot and UniXNU references from DSC, FDF and APRIORI, retains the upstream Umi GOP, key and RAM payload drivers, and builds two diagnostic apps. Only the memory-map app is included in the FV; the FDT audit is a standalone RAM FAT app. It reuses a generated profile only when the inputs and every generated file still match its manifest. Fetch a fresh clone for a changed or older overlay.
+The build entry point prepares the `umiLinux` profile. It filters DarwinBoot and UniXNU references from DSC, FDF and APRIORI, retains the upstream Umi GOP, key and RAM payload drivers, and builds the memory-map app and both read-only and relay variants of the FDT audit. Only the memory-map app is included in the FV; the FDT audit is a standalone RAM FAT app. It reuses a generated profile only when the inputs and every generated file still match its manifest. Fetch a fresh clone for a changed or older overlay.
 
 ## Build and audit locally
 
@@ -114,7 +116,7 @@ For an optional host smoke test, run `python3 test-fdt-diag-qemu.py APP QEMU_EFI
 
 The FDT audit renders its own text 90° counterclockwise when a suitable portrait GOP and the HII font protocol are available. The physical mode remains 1080×2340 and the text is laid out over 2340×1080, with margins around the first line. If graphics setup or output fails, the application falls back to the firmware text console. Probe rotation is independent of the firmware splash and menu.
 
-On the handset, photograph the first `UMI_FDT_AUDIT v1` page before trying any key. It shows the ABL x0 pointer retained in the Silicium entry-argument HOB, the EFI FDT GUID count and first entry, DTB sizes/CRC32, direct byte comparison, and the two range checks. Photograph the subsequent pages if key input works. Record a black screen, unavailable table, duplicate tables, unreadable pointer or failed key input as observed; do not substitute the wrapper's static DTB. The app conservatively refuses reads outside safe descriptor bounds. Each coverage label describes a *single fixed* non-reusable `/reserved-memory` tuple, not an EFI memory map fix or permission to start Linux. The details include FDT header reservation entries, but the historical Linux EFI stub drops those and the probe does not count them toward coverage.
+On the handset, photograph the first `UMI_FDT_AUDIT` page before trying any key. It shows the ABL x0 pointer retained in the Silicium entry-argument HOB, the EFI FDT GUID count and first entry, DTB sizes/CRC32, direct byte comparison, and the two range checks. Photograph the subsequent pages if key input works. Record a black screen, unavailable table, duplicate tables, unreadable pointer or failed key input as observed; do not substitute the wrapper's static DTB. The app conservatively refuses reads outside safe descriptor bounds. Each coverage label describes a *single fixed* non-reusable `/reserved-memory` tuple, not an EFI memory map fix or permission to start Linux. The details include FDT header reservation entries, but the historical Linux EFI stub drops those and the probe does not count them toward coverage.
 
 ### Landscape firmware UI (Umi only)
 
@@ -123,6 +125,12 @@ The generated `umiLinux` profile uses a Umi-specific GraphicsConsoleDxe derived 
 The UEFI boot and no-boot BMPs are rotated within the generated profile; these resources are drawn via the native GOP. The vendor splash shown before UEFI takes control is not affected.
 
 The host-verified recipe uses the newly built FD with the exact BootShim, static Linux CSOT DTB, and RAM FAT from the previously booted landscape FDT diagnostic. Do not substitute the default generated build wrappers: their static DTB differs and their FAT does not contain the probe. An authorized temporary handset boot confirmed the UEFI splash and boot menu in the same landscape orientation as the earlier FDT probe. The new photos do not verify menu key navigation, the no-boot bitmap, or a Linux boot option.
+
+## Runtime FDT publication candidate (2026-12-04)
+
+`UmiFdtPublishDxe` validates the ABL entry HOB's FDT and publishes a byte-identical copy in ACPI reclaim pages. The outer FAT's `/chosen` initrd properties are preserved for this diagnostic. A Linux launcher needs to supply the Linux initramfs separately. The Umi memory map now reserves IPC SHM and BOOT INFO. Probe v2 checks both trees and verifies every target page against the current EFI descriptors.
+
+Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_IMAGE` with the physically tested landscape wrapper to retain its BootShim and CSOT DTB. The local candidate used FnNAS base `124e60d11e0a60d7cde64103e3a03420adbbf628` with working-tree changes, firmware source `48bc41218c480519bfd299c22205f44e418df9d0`, and profile `umiLinux DEBUG CLANGPDB AARCH64`. Image SHA-256 `b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760`. QEMU serial and landscape diagnostics passed, with the expected incomplete result on virt without the ABL HOB. Archived DTBO index 11 passed against the candidate wrapper DTB. Umi acknowledged temporary boot. Five handset photos in the archive’s `handset/` directory document the completed v2 audit and return to the boot menu. The single EFI FDT entry points to a distinct, byte-identical copy of the ABL tree (527713 bytes, CRC32 `D851D1E7`). Both trees report three RAM tuples and `no-map` for IPC SHM and BOOT INFO. The live EFI map reserves every page of both targets. Build logs, package and hashes are archived under `D:\fnnas-evidence-archive\uefi-fdt-publish-20261204`.
 
 ## Acceptance gates
 
@@ -134,8 +142,8 @@ The host-verified recipe uses the newly built FD with the exact BootShim, static
 | Fastboot RAM boot | The full-FD/Linux-DTB wrapper reached the Silicium boot manager on Umi; photos retained |
 | GOP and physical keys | On CSOT, the FDT app showed a readable 90° counterclockwise landscape view, advanced through three range pages, and returned to the portrait boot menu when Volume Up was pressed on the final page |
 | UEFI splash and firmware boot menu landscape | Passed on the CSOT handset via temporary boot: photos confirm the Project Silicium splash and the boot device menu upright in landscape. |
-| Memory map | `GetMemoryMap()` captured 63 descriptors on Umi; inherited ranges not audited against live reservations or a Linux handoff |
-| EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The EFI FDT GUID entry count was zero |
+| Memory map | `GetMemoryMap()` captured 63 descriptors on Umi; v2 subsequently verified reserved pages for IPC SHM and BOOT INFO on the handset. Other ranges and post-exit behavior remain open |
+| EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | Not tested |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |

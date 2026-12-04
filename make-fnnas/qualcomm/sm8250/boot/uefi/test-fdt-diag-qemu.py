@@ -54,7 +54,7 @@ def prepare(app, work, extra_ranges=0):
     return dtb, fat
 
 
-def run(app, firmware, evidence):
+def run(app, firmware, evidence, *, relay=False):
     with tempfile.TemporaryDirectory() as temp:
         dtb, fat = prepare(app, Path(temp))
         qemu = subprocess.Popen([
@@ -89,14 +89,20 @@ def run(app, firmware, evidence):
 
         text = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', log)
         for expected in (
-            b'UMI_FDT_AUDIT v1', b'no entry-argument HOB', b'EFI FDT GUID entries=1',
-            b'Comparison: unavailable', b'IPC SHM=no-map BOOT INFO=none',
+            b'UMI_FDT_AUDIT v2', b'no entry-argument HOB', b'EFI FDT GUID entries=1',
+            b'Comparison: unavailable', b'Umi FDT handoff audit: INCOMPLETE', b'IPC SHM=no-map BOOT INFO=none',
             b'NOMAP 00000000805D0000..00000000805F0000',
             b'REUSE 0000000080700000..0000000080800000', b'(stub removes)',
             b'End of read-only audit.',
         ):
             if expected.lower() not in text.lower():
                 raise SystemExit(f'missing {expected!r}; see {evidence}')
+        if relay:
+            # virt has neither an ABL tree nor RAM at 0xb0000000. The range
+            # listing and transcript must still finish without touching ramoops.
+            if (b'USB replay NOT saved: T1-ABL-ranges M1-gap R0 L0' not in text or
+                    b'EFI page=B0000000'.lower() not in text.lower() or b'USB replay ID ' in text):
+                raise SystemExit(f'unexpected relay guard result; see {evidence}')
         if b'disabled@80700000' in text:
             raise SystemExit(f'disabled reservation was reported; see {evidence}')
     print('PASS: standalone EFI execution, missing ABL HOB, EFI FDT, reservation controls')
@@ -176,7 +182,7 @@ def run_landscape(app, firmware, evidence):
                         stream.readline()  # QMP greeting
                         qmp(stream, 'qmp_capabilities')
                         title = None
-                        for name, count in (('summary', 11), ('ranges-1', 10), ('ranges-2', 6)):
+                        for name, count in (('summary', 13), ('ranges-1', 10), ('ranges-2', 6)):
                             header = capture_page(stream, work / 'current.ppm', evidence / f'{name}.ppm', count)
                             if title is not None and ((header == title) != (name == 'ranges-2')):
                                 raise RuntimeError('range title did not change on entry or persist on pagination')
@@ -194,7 +200,10 @@ if __name__ == '__main__':
     parser.add_argument('app', type=Path)
     parser.add_argument('firmware', type=Path, help='QEMU virt AArch64 QEMU_EFI.fd')
     parser.add_argument('evidence', type=Path, help='serial log path or GOP capture directory')
-    parser.add_argument('--landscape', action='store_true', help='exercise a 1080x2340 GOP and pagination')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--relay', action='store_true', help='assert independent refusal codes on virt')
+    mode.add_argument('--landscape', action='store_true', help='exercise a 1080x2340 GOP and pagination')
     args = parser.parse_args()
     test = run_landscape if args.landscape else run
-    test(args.app.resolve(strict=True), args.firmware.resolve(strict=True), args.evidence)
+    test(args.app.resolve(strict=True), args.firmware.resolve(strict=True), args.evidence,
+         **({"relay": True} if args.relay else {}))

@@ -155,6 +155,8 @@ def main() -> int:
     manifest_path = target / "overlay-manifest.json"
     overlay = Path(__file__).parent / "overlay"
     apps = ("LinuxMemoryMapDiag", "LinuxFdtDiag")
+    publisher = "UmiFdtPublishDxe"
+    publisher_inf = f"umiLinuxPkg/Drivers/{publisher}/{publisher}.inf"
     landscape = overlay / "UmiGraphicsConsole"
     device_dtb_source = Path(__file__).parent.parent / "abl-android-v2/baseline/armbian-baseline-umi-csot.dtb"
     if not device_dtb_source.is_file() or sha256(device_dtb_source) != device_dtb_sha256:
@@ -164,7 +166,7 @@ def main() -> int:
         "source_lock": sha256(lock_path),
         "device_dtb": device_dtb_sha256,
         **{f"{app}/{path.name}": sha256(path)
-           for app in (*apps, landscape.name) for path in sorted((overlay / app).iterdir())},
+           for app in (*apps, landscape.name, publisher) for path in sorted((overlay / app).iterdir())},
     }
     if any(path.exists() or path.is_symlink() for path in (target, linux_config, device_dtb)):
         if manifest_path.is_file():
@@ -262,15 +264,23 @@ def main() -> int:
     apriori.unlink()
     dxe.unlink()
     with linux_dxe.open("a", encoding="utf-8", newline="") as stream:
+        stream.write(f"  INF {publisher_inf}\n")
         stream.write("  INF umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
     with linux_dsc.open("a", encoding="utf-8", newline="") as stream:
         stream.write("\n[Components]\n")
+        stream.write(f"  {publisher_inf}\n")
         stream.write("  umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
         # The board's default DebugLib constructs a ramoops-backed serial port.
         # Do not let the standalone read-only audit initialize or write it.
         stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/LinuxFdtDiag.inf {\n"
                      "    <LibraryClasses>\n"
                      "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
+                     "  }\n")
+
+        stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/UmiFdtRelay.inf {\n"
+                     "    <LibraryClasses>\n"
+                     "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
+                     "      SerialPortLib|umiLinuxPkg/Library/RamoopsSerialPortLib/RamoopsSerialPortLib.inf\n"
                      "  }\n")
 
     # Give the generated copy its own filenames and package paths.
@@ -289,6 +299,9 @@ def main() -> int:
 
     # Do not carry Darwin-specific memory labels/comments into the Linux profile.
     memory_map = target / "Library/MemoryMapLib/MemoryMapLib.c"
+    for name, base, size in (("IPC SHM", "0x805d0000", "0x20000"), ("BOOT INFO", "0x80700000", "0x100000")):
+        row = f'{{"{name}", {base}, {size}, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN}}'
+        replace_once(memory_map, row, row.replace("BsData", "Reserv"))
     memory = memory_map.read_text(encoding="utf-8")
     for old, new in (
         ("Darwin High RAM", "Linux High RAM (experimental)"),
@@ -309,6 +322,7 @@ def main() -> int:
 
     shutil.copy2(device_dtb_source, device_dtb)
 
+    shutil.copytree(overlay / publisher, target / "Drivers" / publisher)
     for app in apps:
         shutil.copytree(overlay / app, target / "Application" / app)
 

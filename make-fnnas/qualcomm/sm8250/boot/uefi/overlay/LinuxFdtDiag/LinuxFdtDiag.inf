@@ -11,6 +11,8 @@
 
 [Sources]
   LinuxFdtDiag.c
+  RelayBoard.c
+  RelayBoard.h
   LandscapeConsole.c
   LandscapeConsole.h
 

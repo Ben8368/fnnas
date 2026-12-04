@@ -77,6 +77,8 @@ def classify_port(port):
         return port.device, True  # older serial-login image
     if identity[:2] in {(0x1D6B, 0x0103), (0x1D6B, 0x0104)} and identity[2] == "umi-journal":
         return port.device, False
+    if identity == (0x1D6B, 0x0104, "umi-ram-probe"):
+        return port.device, False  # receive-only timed RAM probe, including UEFI pstore replay
     if identity in {(0x1D6B, 0x0103, "umi-log"), (0x1D6B, 0x0104, "umi-log")}:
         return port.device, False  # diagnostics only
     return None
@@ -101,7 +103,7 @@ def main():
         parser.exit(1, "Install pyserial with python -m pip install pyserial\n")
 
     def find_ports():
-        return [(match, (port.serial_number or "").lower() == "umi-journal")
+        return [(match, port.serial_number.lower())
                 for port in list_ports.comports() if (match := classify_port(port))]
 
     console = Console() if args.interactive else None
@@ -163,7 +165,8 @@ def main():
                     event("Waiting for Umi USB ACM" if not ports else "Multiple Umi ports present; waiting")
                     stop.wait(0.5)
                     continue
-                ((port, accepts_input), journal), = ports
+                ((port, accepts_input), identity), = ports
+                journal = identity == "umi-journal"
                 if args.all_boots and not journal:
                     event(f"{port} does not expose a Umi debug journal; waiting")
                     stop.wait(0.5)
@@ -172,7 +175,8 @@ def main():
                 try:
                     link = serial.Serial(baudrate=115200, timeout=0.25, write_timeout=0.5)
                     link.port = port
-                    link.dtr = link.rts = False
+                    link.rts = False
+                    link.dtr = identity == "umi-ram-probe"
                     link.open()
                     if journal:
                         link.write(request)
@@ -221,7 +225,7 @@ def main():
                                 split.feed(data)
                             display(data)
                         if time.monotonic() >= check_port_at:
-                            if ((port, accepts_input), journal) not in find_ports():
+                            if ((port, accepts_input), identity) not in find_ports():
                                 event(f"Disconnected {port}")
                                 break
                             check_port_at = time.monotonic() + 1

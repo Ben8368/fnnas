@@ -8,6 +8,9 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include "LandscapeConsole.h"
+#include "RelayBoard.h"
+
+VOID (*gDiagSeal)(CONST RELAY_CHECK *, BOOLEAN);
 
 #define BOOT_START  0xA0000000ULL
 #define BOOT_END    0xB0000000ULL
@@ -78,6 +81,7 @@ Readable (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 Size)
     // refuse reserved/unknown/MMIO descriptors rather than dereference them.
     if ((!((Desc->Type == EfiReservedMemoryType) && (Start >= BOOT_START) &&
             (Start < BOOT_END) && (Size <= BOOT_END - Start)) &&
+         (Desc->Type != EfiACPIReclaimMemory) &&
          ((Desc->Type < EfiLoaderCode) || (Desc->Type > EfiConventionalMemory))) ||
         ((Desc->Attribute & EFI_MEMORY_RP) != 0) ||
         (Desc->NumberOfPages > ((MAX_UINT64 - Desc->PhysicalStart) >> EFI_PAGE_SHIFT))) {
@@ -91,6 +95,45 @@ Readable (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 Size)
   }
 
   return FALSE;
+}
+
+// Each page must belong to exactly one descriptor of the expected type.
+STATIC BOOLEAN
+ReservedPages (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 End, OUT RELAY_CHECK *Check OPTIONAL)
+{
+  CONST EFI_MEMORY_DESCRIPTOR  *Desc;
+  UINTN                        Offset;
+  BOOLEAN                      Found;
+
+  for (; Start < End; Start += EFI_PAGE_SIZE) {
+    Found = FALSE;
+    for (Offset = 0; Offset < Map->Size; Offset += Map->Stride) {
+      Desc = (CONST VOID *)((CONST UINT8 *)Map->Map + Offset);
+      if ((Start >= Desc->PhysicalStart) &&
+          (((Start - Desc->PhysicalStart) >> EFI_PAGE_SHIFT) < Desc->NumberOfPages)) {
+        if (Found || (Desc->Type != EfiReservedMemoryType)) {
+          if (Check != NULL) {
+            Check->MapError = Found ? L"M2-overlap" : L"M3-type";
+            Check->MapPage = Start;
+            Check->MapType = Desc->Type;
+          }
+          return FALSE;
+        }
+
+        Found = TRUE;
+      }
+    }
+
+    if (!Found) {
+      if (Check != NULL) {
+        Check->MapError = L"M1-gap";
+        Check->MapPage = Start;
+      }
+      return FALSE;
+    }
+  }
+
+  return TRUE;
 }
 
 STATIC CONST CHAR16 *
@@ -140,17 +183,6 @@ NextPage (VOID)
 }
 
 STATIC BOOLEAN
-PropertyEquals (IN CONST VOID *Fdt, IN INT32 Node, IN CONST CHAR8 *Prop,
-                IN CONST CHAR8 *Value, IN INT32 Size)
-{
-  INT32        Length;
-  CONST VOID   *Data;
-
-  Data = FdtGetProp (Fdt, Node, Prop, &Length);
-  return (Data != NULL) && (Length == Size) && (CompareMem (Data, Value, Size) == 0);
-}
-
-STATIC BOOLEAN
 Enabled (IN CONST VOID *Fdt, IN INT32 Node)
 {
   INT32  Length;
@@ -194,7 +226,7 @@ STATIC BOOLEAN
 ShowRange (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN CONST CHAR8 *Name,
            IN UINT64 Start, IN UINT64 End)
 {
-  if ((*Lines != 0) && (*Lines % PAGE_RANGES == 0)) {
+  if (!gDiagQuiet && (*Lines != 0) && (*Lines % PAGE_RANGES == 0)) {
     DiagPrint (L"Press any key for more ranges.\r\n");
     if (!NextPage ()) {
       return FALSE;
@@ -336,6 +368,96 @@ Summary (IN CONST CHAR16 *Label, IN CONST TREE *Tree)
          Names[Tree->Cover[0]], Names[Tree->Cover[1]]);
 }
 
+// Match the Linux reader's DT layout before using the pinned Umi ramoops lib.
+STATIC CONST CHAR16 *
+RelayTreeError (CONST TREE *Abl)
+{
+  CONST VOID  *Fdt = Abl->Data;
+  CONST CHAR16 *BoardError;
+  INT32       Parent, Node, Length;
+  CONST UINT8 *Reg;
+  UINTN       I;
+  STATIC CONST struct {
+    CONST CHAR8 *Name;
+    CONST CHAR8 *Expected;
+    INT32       Size;
+    CONST CHAR16 *Error;
+  } Props[] = {
+    { "compatible",   "ramoops",   8, L"T7-compatible" },
+    { "no-map",       "",          0, L"T8-no-map" },
+    { "record-size",  "\0\0\0",    4, L"T9-record" },
+    { "console-size", "\0\x20\0",  4, L"TA-console" },
+    { "pmsg-size",    "\0\x20\0",  4, L"TB-pmsg" },
+    { "ecc-size",     "\0\0\0",    4, L"TC-ecc" }
+  };
+
+  if (!Abl->ValidRanges) {
+    return L"T1-ABL-ranges";
+  }
+  BoardError = RelayBoardError (Fdt);
+  if (BoardError != NULL) {
+    return BoardError;
+  }
+  Parent = FdtPathOffset (Fdt, "/reserved-memory");
+  Node = FdtPathOffset (Fdt, "/reserved-memory/ramoops@b0000000");
+  if (Parent < 0) {
+    return L"T3-parent";
+  }
+  if (Node < 0) {
+    return L"T4-node";
+  }
+  if (!Enabled (Fdt, Node)) {
+    return L"T5-status";
+  }
+  if ((FdtAddressCells (Fdt, Parent) != 2) || (FdtSizeCells (Fdt, Parent) != 2)) {
+    return L"T6-cells";
+  }
+  for (I = 0; I < ARRAY_SIZE (Props); ++I) {
+    if (!PropertyEquals (Fdt, Node, Props[I].Name, Props[I].Expected, Props[I].Size)) {
+      return Props[I].Error;
+    }
+  }
+  Reg = FdtGetProp (Fdt, Node, "reg", &Length);
+  if ((Reg == NULL) || (Length != 16) || (ReadCells (Reg, 2) != 0xB0000000ULL) ||
+      (ReadCells (Reg + 8, 2) != SIZE_4MB)) {
+    return L"TD-reg";
+  }
+  return NULL;
+}
+
+STATIC BOOLEAN
+ListRanges (TREE *Abl, TREE *Efi, BOOLEAN SameBytes)
+{
+  if (Abl->ValidRanges) {
+    DiagPrint (L"ABL ranges [start,end):\r\n");
+    if (!ScanTree (Abl, L"ABL")) {
+      return FALSE;
+    }
+  }
+
+  if (Efi->ValidRanges) {
+    if (SameBytes && Abl->ValidRanges) {
+      DiagPrint (L"EFI ranges: identical to ABL.\r\n");
+    } else {
+      if (!gDiagQuiet && Abl->ValidRanges) {
+        DiagPrint (L"Press any key for EFI ranges.\r\n");
+        if (!NextPage ()) {
+          return FALSE;
+        }
+
+        DiagConsolePage ();
+      }
+
+      DiagPrint (L"EFI ranges [start,end):\r\n");
+      if (!ScanTree (Efi, L"EFI")) {
+        return FALSE;
+      }
+    }
+  }
+
+  return TRUE;
+}
+
 EFI_STATUS
 EFIAPI
 UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
@@ -346,12 +468,12 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   VOID               *HobList;
   UINT64             AblAddress = 0, EfiAddress = 0;
   UINTN              I, Matches = 0;
-  BOOLEAN            SameBytes;
+  BOOLEAN            SameBytes, IpcReserved, BootReserved, Passed;
   CONST CHAR16       *AblState, *EfiState;
 
   (VOID)ImageHandle;
   DiagConsoleStart ();
-  DiagPrint (L"UMI_FDT_AUDIT v1 - read only, no Linux launch\r\n");
+  DiagPrint (L"UMI_FDT_AUDIT v2 - read only, no Linux launch\r\n");
   if (!ReadMap (&Map)) {
     DiagPrint (L"Cannot bound FDT reads: EFI memory map unavailable.\r\n");
     if (Map.Map != NULL) {
@@ -405,42 +527,38 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   Summary (L"ABL", &Abl);
   Summary (L"EFI", &Efi);
+  IpcReserved = ReservedPages (&Map, mTargets[0].Start, mTargets[0].End, NULL);
+  BootReserved = ReservedPages (&Map, mTargets[1].Start, mTargets[1].End, NULL);
+  Passed = (Matches == 1) && SameBytes && (Abl.Data != Efi.Data) && Abl.ValidRanges && Efi.ValidRanges &&
+           (Abl.Banks > 0) && (Efi.Cover[0] == NoMap) && (Efi.Cover[1] == NoMap) && IpcReserved && BootReserved;
+  DiagPrint (L"EFI reserved pages: IPC SHM=%s BOOT INFO=%s\r\n",
+             IpcReserved ? L"yes" : L"no", BootReserved ? L"yes" : L"no");
+  DiagPrint (L"Umi FDT handoff audit: %s\r\n", Passed ? L"PASS" : L"INCOMPLETE");
   if (Matches > 1) {
     DiagPrint (L"Duplicate EFI entries: comparison is only for the first.\r\n");
   }
 
   DiagPrint (L"Coverage: one fixed tuple; REUSE/CMA/MEMRSV excluded.\r\n");
-  DiagPrint (L"Photograph this summary. Press any key for ranges.\r\n");
+  if (gDiagSeal != NULL) {
+    BOOLEAN Complete;
+    RELAY_CHECK Check = { 0 };
+    // Use the pinned board library only for its known, fully reserved console.
+    Check.TreeError = RelayTreeError (&Abl);
+    ReservedPages (&Map, 0xB0000000ULL, 0xB0400000ULL, &Check);
+    gDiagQuiet = TRUE;
+    Complete = ListRanges (&Abl, &Efi, SameBytes);
+    gDiagQuiet = FALSE;
+    gDiagSeal (&Check, Complete);
+  }
+  DiagPrint (L"Press any key for ranges.\r\n");
   if (NextPage ()) {
     DiagConsolePage ();
-    if (Abl.ValidRanges) {
-      DiagPrint (L"ABL ranges [start,end):\r\n");
-      ScanTree (&Abl, L"ABL");
+    if (ListRanges (&Abl, &Efi, SameBytes)) {
+      DiagPrint (L"End of read-only audit. Press any key to return.\r\n");
+      NextPage ();
     }
-
-    if (Efi.ValidRanges) {
-      if (SameBytes && Abl.ValidRanges) {
-        DiagPrint (L"EFI ranges: identical to ABL.\r\n");
-      } else {
-        if (Abl.ValidRanges) {
-          DiagPrint (L"Press any key for EFI ranges.\r\n");
-          if (!NextPage ()) {
-            goto Done;
-          }
-
-          DiagConsolePage ();
-        }
-
-        DiagPrint (L"EFI ranges [start,end):\r\n");
-        ScanTree (&Efi, L"EFI");
-      }
-    }
-
-    DiagPrint (L"End of read-only audit. Press any key to return.\r\n");
-    NextPage ();
   }
 
-Done:
   DiagConsoleStop ();
   gBS->FreePool (Map.Map);
   return EFI_SUCCESS;

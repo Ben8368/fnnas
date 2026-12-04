@@ -15,11 +15,13 @@ FD_SHA = '09877e0ba7084f4594211e981104964401520ad81c15e303674ff2290d0e950d'
 RAMDIAG_SHA = 'dd4aebb145caf09a5d0a3fd921180d62763fc0c1f2466a31517bbc117934856d'
 MAP_APP_SHA = '31f6616e6008cf593939fc5c2a013fbd1e20a607039358ae7ebd46fa777ba964'
 
+PUBLISHED_SHA = 'b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760'
 
-def package(source_image, build_dir, output, *, fdt_audit=False):
+
+def package(source_image, build_dir, output, *, fdt_audit=False, relay=False):
     original = source_image.read_bytes()
     image = bytearray(original)
-    expected = RAMDIAG_SHA if fdt_audit else FULL_SHA
+    expected = PUBLISHED_SHA if relay else RAMDIAG_SHA if fdt_audit else FULL_SHA
     if hashlib.sha256(image).hexdigest() != expected:
         raise ValueError(f'expected the physically observed wrapper sha256={expected}')
     kernel_size, = struct.unpack_from('<I', image, 8)
@@ -28,9 +30,9 @@ def package(source_image, build_dir, output, *, fdt_audit=False):
     kernel = image[4096:4096 + kernel_size]
     start = 4096 + (kernel_size + 4095) // 4096 * 4096
     end = start + fat_size
-    if fdt_audit:
+    if fdt_audit or relay:
         # Only use the separately built application. The booted shim/FD/DTB stay pinned.
-        app = build_dir / 'AARCH64/LinuxFdtDiag.efi'
+        app = build_dir / 'AARCH64' / ('UmiFdtRelay.efi' if relay else 'LinuxFdtDiag.efi')
     else:
         fd = (build_dir / 'FV/SILICIUM_UEFI.fd').read_bytes()
         if hashlib.sha256(fd).hexdigest() != FD_SHA or not gzip.decompress(kernel).endswith(fd):
@@ -48,10 +50,11 @@ def package(source_image, build_dir, output, *, fdt_audit=False):
         fat.write_bytes(image[start:end])
         dest = '::/EFI/BOOT/BOOTAA64.EFI'
         readme = subprocess.check_output(['mtype', '-i', fat, '::/README.TXT'])
-        if fdt_audit:
+        if fdt_audit or relay:
             old = subprocess.check_output(['mtype', '-i', fat, dest])
-            if hashlib.sha256(old).hexdigest() != MAP_APP_SHA or old == data:
-                raise ValueError('expected to replace the pinned memory-map application with a different app')
+            expected_app = 'f263938ad0dc6cd13b8e49f201b92e812707ce627f281cf33445a456331795ea' if relay else MAP_APP_SHA
+            if hashlib.sha256(old).hexdigest() != expected_app or old == data:
+                raise ValueError('expected to replace the pinned fallback application with a different app')
         else:
             for directory in ('::/EFI', '::/EFI/BOOT'):
                 subprocess.run(['mmd', '-i', fat, directory], check=True)
@@ -84,10 +87,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('source_image', 'build_dir', 'output'):
         parser.add_argument(name, type=Path)
-    parser.add_argument('--fdt-audit', action='store_true',
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--relay', action='store_true', help='install only the relay app on the audited publication wrapper')
+    mode.add_argument('--fdt-audit', action='store_true',
                         help='replace the fallback app on the physically observed RAM diagnostic image')
     args = parser.parse_args()
     try:
-        package(args.source_image, args.build_dir, args.output, fdt_audit=args.fdt_audit)
+        package(args.source_image, args.build_dir, args.output, fdt_audit=args.fdt_audit, relay=args.relay)
     except (ValueError, OSError, struct.error, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'{exc}\n')

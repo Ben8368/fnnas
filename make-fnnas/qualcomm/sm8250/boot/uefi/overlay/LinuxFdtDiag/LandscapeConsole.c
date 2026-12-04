@@ -9,6 +9,9 @@
 #include <Protocol/HiiFont.h>
 #include "LandscapeConsole.h"
 
+VOID (*gDiagTee)(CONST CHAR16 *, UINTN);
+BOOLEAN gDiagQuiet;
+
 #define PANEL_WIDTH   1080U
 #define PANEL_HEIGHT  2340U
 #define FONT_WIDTH    1056U
@@ -203,6 +206,12 @@ DiagPrint (IN CONST CHAR16 *Format, ...)
   VA_START (Args, Format);
   Length = UnicodeVSPrint (Text, sizeof (Text), Format, Args);
   VA_END (Args);
+  if (gDiagTee != NULL) {
+    gDiagTee (Text, Length);
+  }
+  if (gDiagQuiet) {
+    return;
+  }
   if (mGop == NULL) {
     Print (L"%s", Text);
     return;
