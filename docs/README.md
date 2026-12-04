@@ -6,6 +6,6 @@
 
 | 平台 | 机型 | 文档 |
 |---|---|---|
-| Qualcomm SM8250 | 小米 10（UMI） | [机型文档](qualcomm/sm8250/xiaomi-umi/README.md) · [贡献指南](qualcomm/sm8250/xiaomi-umi/CONTRIBUTING.md) |
+| Qualcomm SM8250 | 小米 10（UMI） | [机型文档](../make-fnnas/qualcomm/sm8250/docs/xiaomi-umi/README.md) · [贡献指南](../make-fnnas/qualcomm/sm8250/docs/xiaomi-umi/CONTRIBUTING.md) |
 
 版权、源码出处和组件许可见 [NOTICE](../NOTICE.md) 和 [LICENSE](../LICENSE)。
