@@ -4,6 +4,7 @@
   "commit": "48bc41218c480519bfd299c22205f44e418df9d0",
   "license": "BSD-2-Clause-Patent",
   "license_file": "LICENSE",
+  "device_dtb_sha256": "7a053c857c4d9254fe1a370b951a7b5ed1d662bf7ff4197e5b51d7f9b50d6862",
   "submodules": {
     "Binaries": "a1501e0c2e642d6ac0d8f52c85af2a67b75a7799",
     "Common/Mu": "b8d46c71610318e36a661819e1e3c0b8bdda413a",

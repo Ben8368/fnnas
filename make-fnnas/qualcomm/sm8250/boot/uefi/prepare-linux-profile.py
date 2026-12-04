@@ -18,7 +18,6 @@ EXCLUDED = (
     "Application/UmiPayload64Check",
     "Drivers/UmiTouchDxe",
 )
-DEVICE_DTB_SHA256 = "7a053c857c4d9254fe1a370b951a7b5ed1d662bf7ff4197e5b51d7f9b50d6862"
 
 
 def sha256(path: Path) -> str:
@@ -43,6 +42,15 @@ def filtered(source: Path, target: Path, replacements: dict[str, str]) -> list[s
     return removed
 
 
+def profile_hashes(source: Path, target: Path, config: Path, dtb: Path) -> dict[str, str]:
+    paths = [config, dtb, *sorted(target.rglob("*"))]
+    return {
+        path.relative_to(source).as_posix(): sha256(path)
+        for path in paths
+        if path.is_file() and path != target / "overlay-manifest.json"
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="clean clone fetched with fetch-source.sh")
@@ -50,6 +58,7 @@ def main() -> int:
     source = args.source.resolve(strict=True)
     lock_path = Path(__file__).with_name("source-lock.json")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    device_dtb_sha256 = lock["device_dtb_sha256"]
     actual = git(source, "rev-parse", "HEAD")
     if actual != lock["commit"]:
         raise SystemExit(f"source revision mismatch: expected {lock['commit']}, got {actual}")
@@ -72,8 +81,31 @@ def main() -> int:
             raise SystemExit(f"initialized nested submodule does not match lock: {submodule}")
     package = source / "Platforms/Xiaomi/umiPkg"
     target = source / "Platforms/Xiaomi/umiLinuxPkg"
-    if not package.is_dir() or target.exists():
-        raise SystemExit("expected upstream umiPkg and absent umiLinuxPkg; refusing overwrite")
+    config = source / "Resources/Configs/umi.toml"
+    linux_config = config.with_name("umiLinux.toml")
+    device_dtb = source / "Resources/DTBs/umiLinux.dtb"
+    manifest_path = target / "overlay-manifest.json"
+    local_diag = Path(__file__).parent / "overlay/LinuxMemoryMapDiag"
+    device_dtb_source = Path(__file__).parent.parent / "abl-android-v2/baseline/armbian-baseline-umi-csot.dtb"
+    if not device_dtb_source.is_file() or sha256(device_dtb_source) != device_dtb_sha256:
+        raise SystemExit(f"missing or mismatched pinned Umi device DTB: {device_dtb_source}")
+    inputs = {
+        "generator": sha256(Path(__file__)),
+        "source_lock": sha256(lock_path),
+        "device_dtb": device_dtb_sha256,
+        **{path.name: sha256(path) for path in sorted(local_diag.iterdir())},
+    }
+    if any(path.exists() or path.is_symlink() for path in (target, linux_config, device_dtb)):
+        if manifest_path.is_file():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (manifest.get("schema"), manifest.get("source_commit"), manifest.get("inputs_sha256")) == (
+                2, actual, inputs
+            ) and manifest.get("files_sha256") == profile_hashes(source, target, linux_config, device_dtb):
+                print(f"Verified existing Linux-only diagnostic profile in {target}")
+                return 0
+        raise SystemExit("existing Umi Linux overlay is incomplete, changed or outdated; fetch a fresh source clone")
+    if not package.is_dir() or not config.is_file():
+        raise SystemExit("missing pinned upstream Umi package or config")
 
     shutil.copytree(package, target)
     (target / "README.md").unlink(missing_ok=True)
@@ -189,40 +221,18 @@ def main() -> int:
         memory = memory.replace(old, new)
     memory_map.write_text(memory, encoding="utf-8", newline="")
 
-    config_dir = source / "Resources/Configs"
-    config = config_dir / "umi.toml"
-    linux_config = config_dir / "umiLinux.toml"
-    if not config.is_file() or linux_config.exists():
-        raise SystemExit("expected umi.toml and absent umiLinux.toml; refusing overwrite")
     config_text = config.read_text(encoding="utf-8")
-    # Keep the BootShim payload in the compressed kernel section, but put the
-    # device tree in Android Boot v2's dedicated DTB section. A v1 image has no
-    # DTB section and the old upstream option appended the DTB to that kernel
-    # payload, which does not match the already-qualified ABL v2 boot chain.
-    replacements = {
-        "append_dtb = true": "append_dtb = false",
-        "header_version = 1": "header_version = 2\ndtb = \"Resources/DTBs/umiLinux.dtb\"",
-    }
-    for old, new in replacements.items():
-        if config_text.count(old) != 1:
-            raise SystemExit(f"expected exactly one `{old}` in upstream Umi config")
-        config_text = config_text.replace(old, new)
-    linux_config.write_text(config_text, encoding="utf-8", newline="")
+    # Compile once using the upstream builder's raw BootShim + FD output.
+    # Android wrappers are assembled separately with explicit layout options.
+    config_prefix, separator, _ = config_text.partition("[boot_image_kernel]\n")
+    if not separator:
+        raise SystemExit("missing pinned upstream Umi boot image config")
+    linux_config.write_text(config_prefix + '[payload]\ntype = "raw"\n', encoding="utf-8", newline="")
 
-    # UEFI packaging needs a device DTB in its Android Boot v2 wrapper. Use
-    # the repository's existing Xiaomi Mi 10 (CSOT) baseline blob and pin its
-    # bytes so an unrelated SM8250 DTB cannot silently be substituted.
-    device_dtb_source = Path(__file__).parent.parent / "abl-android-v2/baseline/armbian-baseline-umi-csot.dtb"
-    if not device_dtb_source.is_file() or sha256(device_dtb_source) != DEVICE_DTB_SHA256:
-        raise SystemExit(f"missing or mismatched pinned Umi device DTB: {device_dtb_source}")
-    device_dtb = source / "Resources/DTBs/umiLinux.dtb"
-    if device_dtb.exists():
-        raise SystemExit(f"refusing to overwrite existing device DTB: {device_dtb}")
     shutil.copy2(device_dtb_source, device_dtb)
 
     diag_dir = target / "Application/LinuxMemoryMapDiag"
     diag_dir.mkdir(parents=True)
-    local_diag = Path(__file__).parent / "overlay/LinuxMemoryMapDiag"
     for file in local_diag.iterdir():
         shutil.copy2(file, diag_dir / file.name)
 
@@ -249,24 +259,24 @@ def main() -> int:
         if path.is_file() and FORBIDDEN.search(path.read_text(encoding="utf-8", errors="ignore")):
             raise SystemExit(f"forbidden boot component string remains in {path.relative_to(source)}")
     manifest = {
-        "schema": 1,
+        "schema": 2,
         "source_commit": actual,
         "submodules": lock["submodules"],
         "nested_submodules": lock.get("nested_submodules", {}),
         "profile": "umiLinux",
-        "scope": "diagnostic UEFI only; Android Boot v2 wrapper with separate device DTB; no Linux kernel handoff is enabled",
+        "scope": "Umi diagnostic UEFI BootShim and FD",
         "device_dtb_source": str(device_dtb_source),
-        "device_dtb_sha256": DEVICE_DTB_SHA256,
+        "device_dtb_sha256": device_dtb_sha256,
         "removed_manifest_entries": {
             "dsc": removed_dsc,
             "fdf": removed_fdf,
             "apriori": removed_apriori,
             "dxe": removed_dxe,
         },
-        "files_sha256": {str(p.relative_to(source)): sha256(p) for p in manifests},
-        "next_gate": "verify Android Boot v2 sections, then run fastboot RAM boot before adding a Linux kernel entry",
+        "inputs_sha256": inputs,
+        "files_sha256": profile_hashes(source, target, linux_config, device_dtb),
     }
-    (target / "overlay-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Prepared Linux-only diagnostic profile in {target}")
     print("Static manifest check passed; firmware build and device boot are not implied.")
     return 0
