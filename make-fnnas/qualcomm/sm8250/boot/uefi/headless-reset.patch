@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+--- a/BootShimProbe.S
++++ b/BootShimProbe.S
+@@ -38,21 +38,11 @@
+ #endif
+-
++
+ _Start:
+-  mov   x11, x1
+-  mov   x12, x0
+-
+-  /* Marker: fill the top of the frame buffer white. */
+-  ldr   x0, =FB_BASE
+-  ldr   x2, =FB_FILL
+-  mov   x3, #-1
+-_Paint:
+-  stp   x3, x3, [x0], #16
+-  subs  x2, x2, #16
+-  b.ne  _Paint
+-  dsb   sy
+-
++#if PROBE_RESET != 1
++#error Headless entry probe is reset-only
++#endif
+ #if PROBE_RESET == 1
+-  /* Wait PROBE_DELAY_S seconds so the marker is visible before reset. */
++  /* No framebuffer or ramoops writes. Signal execution only by timing. */
+   mrs   x4, cntfrq_el0
+   cbnz  x4, 1f
+   ldr   x4, =19200000   /* fallback when the frequency register is unset */
+@@ -119,4 +109,5 @@
+ .ltorg
+ .align 4
+-
++
++.org CONTROL_SHIM_BYTES, 0
+ _Payload:

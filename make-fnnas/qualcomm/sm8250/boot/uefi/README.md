@@ -44,9 +44,43 @@ All four images contain byte-identical BootShim, firmware, CSOT DTB and 8 MiB FA
 
 Compare the two 4096 v2 images to isolate the header address base, and the two v2 images with upstream addresses to isolate page size. The two 2048 images isolate the v1/v2 wrapper and its DTB placement. The ABL addresses come from the existing qualified Linux wrapper. These are header fields. The firmware's actual entry DTB and initrd locations are established by ABL on the device. The v1 image follows the upstream wrapper shape using the FnNAS Linux-only firmware and CSOT DTB. [Pinned upstream Umi experiment log](https://github.com/reAAAq/uefi-umi/blob/48bc41218c480519bfd299c22205f44e418df9d0/Platforms/Xiaomi/umiPkg/README.md)
 
+## Headless entry probes (no EDK2 execution)
+
+Use the **archived 2026-12-04 v2/4096 ABL control directory**, not a similar rebuild. This optional experiment extracts the probe and packer from pinned Git objects, patches a disposable copy, and checks `/psci/method` in the pinned DTB. It preserves the complete 64-byte ARM64 entry header, shim length, FD, FAT and DTB. Only the shim body changes in the decompressed payload. Neither probe touches the framebuffer, writes a ramoops marker, copies the FD, nor starts SEC. Each waits on the architectural timer and requests a PSCI reset through SMC; if reset returns it parks. The unusual upstream `text_offset` is deliberately unchanged, not validated as an ABL runtime address.
+
+```sh
+# Linux with clang, LLVM tools, patch, device-tree-compiler; QEMU test is optional.
+control=/mnt/d/fnnas-evidence-archive/uefi-wrapper-build-20261204
+probes="$HOME/umi-entry-probes-01"    # must not already exist
+bash "$uefi_tools/build-entry-probes.sh" "$source_dir" "$control" "$probes"
+python3 "$uefi_tools/package-ram-experiment.py" "$control" --entry-probe-dir "$probes" --verify-only
+(cd "$probes" && sha256sum -c SHA256SUMS)
+python3 "$uefi_tools/test-entry-probes-qemu.py" "$probes"
+```
+
+QEMU starts at the first instruction of the decompressed image, **after** the untested ABL handoff. See [host results and hashes](../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md). For an authorized temporary hardware test, start with the 3 s image, on one identified, unlocked `product=umi`, `is-userspace=no` device. Capture timestamped USB disconnect/re-enumeration, physical restart and post-reboot system identity. Do not press keys or send a host reboot during the observation window. Verify recovery before independently testing the 9 s image. A reproducible ~6 s shift between the two is more informative than a single reboot; fixed-delay reboots, a black screen, `OKAY`, or a missing pstore marker alone are inconclusive. No flash, partition change or persistent installation is part of this test.
+
+### Isolate the ARM64 entry offset
+
+The same handset reached Linux diagnostic PID 1 with an archived RAM control whose Image header has `text_offset=0`. To compare against the previously tested 3 s entry probe without changing the FD destination, make a separate artifact. This mode checks the physical-reference image and its inputs, then changes only bytes 8–15 of the decompressed header. It is not a production firmware change.
+
+```sh
+mkdir "$HOME/umi-offset0"
+python3 "$uefi_tools/package-ram-experiment.py" "$control" --entry-probe-dir "$probes" \
+    --zero-offset-dir "$HOME/umi-offset0" --mkbootimg "$probes/mkbootimg.py"
+python3 "$uefi_tools/package-ram-experiment.py" "$control" --entry-probe-dir "$probes" \
+    --zero-offset-dir "$HOME/umi-offset0" --verify-only
+```
+
+Start each device run in a freshly entered bootloader, including the original 3 s control. Do not interpret repeated `fastboot boot` commands in a left-over session as independent trials. Keep RAM-probe PID 1, timed reset, and EDK2 handoff as separate evidence.
+
+### Isolate the DTB used by ABL
+
+`package-dtb-control.py PROBE LINUX_CONTROL NEW_IMAGE` replaces only the separate Android v2 DTB section and its dependent size, padding and image ID. Inputs must match the pinned 3 s/9 s reset probes and the previously booted CSOT Linux RAM image. The compressed kernel bytes (including shim and inert FD), header addresses and FAT are copied unchanged. Repeat with `--verify-only` to compare the complete output. This is a RAM diagnostic, not a change to the installed DTBO or a general firmware DTB substitution. Use the project's overlay preflight before a hardware test. Explicit `--firmware` accepts only the archived full-FD ABL-address wrapper instead of a reset probe; static verification is not evidence of FD execution. See the [dated evidence record](../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md).
+
 ## Device evidence
 
-The [2026-12-04 Umi comparison](../../docs/xiaomi-umi/evidence/uefi-wrapper-20261204/README.md) records the device results and the SHA-256 of each tested image. UEFI takeover remains unconfirmed.
+The [2026-12-04 Umi comparison](../../docs/xiaomi-umi/evidence/uefi-wrapper-20261204/README.md) records the device results and the SHA-256 of each tested image. With the Linux-control DTB the full FD subsequently reached the photographed Project Silicium splash and boot manager failure screen. See the [physical evidence](../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md).
 
 On a Umi already in bootloader Fastboot, record `fastboot getvar product`, `unlocked` and `is-userspace` before each temporary test. Use `fastboot boot <image>` for one image at a time. Record the image SHA-256, whether Fastboot disconnects, the screen state, key response and which progress markers survive in pstore after a warm reboot. Read `/sys/fs/pstore/` from the recovered system with an account that can access it. A Fastboot `OKAY` records the command acknowledgement. Confirm takeover using on-device output.
 
@@ -57,9 +91,11 @@ On a Umi already in bootloader Fastboot, record `fastboot getvar product`, `unlo
 | `UMI1` | Jump to the FD and SEC |
 | SEC or PEI | MMU, HOB and DXE transition |
 | DXE with a black screen | GOP, console and display |
-| Menu or EFI Shell | Keys, `UMIDIAG` volume and the EFI memory-map diagnostic |
+| RAM FAT default EFI application | `GetMemoryMap()` captured on device; audit ranges and test return/key handling |
 
 The inherited memory descriptors are specific to the upstream test setup. Compare the actual Umi memory size, FDT/SMEM ranges, reserved memory and EFI memory map before testing Linux EFI Stub and `ExitBootServices`.
+
+The full FD with the Linux-control DTB reached `PlatformBootManagerUnableToBoot()`. The original UMIDIAG FAT only contains `README.TXT`; the diagnostic app compiled into FV does not automatically establish a BDS boot path. The RAM FAT candidate adds `\EFI\BOOT\BOOTAA64.EFI` (the matching `LinuxMemoryMapDiag` application, SHA-256 `31f6616e6008cf593939fc5c2a013fbd1e20a607039358ae7ebd46fa777ba964`). On 2026-12-04, the device executed it and displayed `UEFI_MEMORY_MAP version=1 descriptor_size=48 bytes=3024`, 63 descriptors, and the final `Map captured before Linux handoff` prompt. This verifies BDS discovery, EFI application execution and a successful `GetMemoryMap()` call. It does not verify a physical key press, validate the inherited descriptor ranges against live Umi reservations, or exercise `ExitBootServices()`, Linux EFI Stub, Linux, fnOS or OTA. The exact loaded device path was not printed. See the [dated evidence record](../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md).
 
 ## Acceptance gates
 
@@ -68,10 +104,10 @@ The inherited memory descriptors are specific to the upstream test setup. Compar
 | Source/submodule pinning and license provenance | Pinned; fetch helper added |
 | Linux-only DSC/FDF and Umi overlay | Generated from pinned source; explicit required nested submodule pins added; UEFI build succeeded |
 | Archived experimental wrappers | The older v1 and v2 artifacts both used 2048-byte pages and a five-byte placeholder ramdisk |
-| Fastboot RAM boot | The archived v2 transfer returned OKAY and ABL Fastboot still answered after 15 seconds. The archived v1 attempt reported a black screen. UEFI takeover remains unconfirmed |
-| GOP and physical-key inventory | Existing upstream drivers included by profile generator; not qualified in a Linux-only build |
-| Memory map | Diagnostic app and upstream descriptor map included; Linux handoff map not audited |
-| EFI diagnostic app | Compiled into the experimental FV; not yet run on device |
+| Fastboot RAM boot | The full-FD/Linux-DTB wrapper reached the Silicium boot manager on Umi; photos retained |
+| GOP and physical-key inventory | Firmware splash and boot failure graphics physically observed on CSOT. Physical key handling untested |
+| Memory map | `GetMemoryMap()` captured 63 descriptors on Umi; inherited ranges not audited against live reservations or a Linux handoff |
+| EFI diagnostic app | Executed from RAM FAT at `EFI/BOOT/BOOTAA64.EFI`; successful `GetMemoryMap()` and 63 descriptors observed |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | Not tested |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |
