@@ -1,5 +1,5 @@
 [Unit]
-Description=Xiaomi Mi 10 IPv4 LTE data fallback
+Description=Xiaomi Mi 10 IPv4 LTE/NR data fallback
 Requires=umi-modem.service
 After=umi-modem.service
 PartOf=umi-modem.service
