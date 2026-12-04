@@ -41,5 +41,20 @@ for submodule, expected in lock["submodules"].items():
             raise SystemExit(f"checked out submodule mismatch: {submodule}: expected {expected}, got {actual}")
     print(f"OK submodule pin {submodule} {expected}")
 
+for submodule, expected in lock.get("nested_submodules", {}).items():
+    path = source / submodule
+    relative = path.relative_to(source / "Mu_Basecore").as_posix()
+    entry = git(source / "Mu_Basecore", "ls-tree", "HEAD", "--", relative)
+    fields = entry.split(maxsplit=3)
+    if len(fields) != 4 or fields[0] != "160000" or fields[2] != expected:
+        found = fields[2] if len(fields) > 2 else "missing"
+        raise SystemExit(f"nested submodule gitlink mismatch: {submodule}: expected {expected}, got {found}")
+    marker = path / ".git"
+    if marker.exists():
+        actual = git(path, "rev-parse", "HEAD")
+        if actual != expected:
+            raise SystemExit(f"checked out nested submodule mismatch: {submodule}: expected {expected}, got {actual}")
+    print(f"OK nested submodule pin {submodule} {expected}")
+
 print(f"OK source {lock['commit']}")
 PY
