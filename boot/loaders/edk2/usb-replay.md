@@ -27,7 +27,7 @@
    ```
 
 3. 在摘要上记下 `USB replay ID` 后的 16 位十六进制数。**不用翻页或拍照**。看到 `NOT saved` 就停止，不要把上次日志当本次。继续翻到审计最后一页；本文件指定的候选在成功封存回放后显示 `Hold Volume Down to warm-reset to ABL Fastboot`。按住音量下键直到 Fastboot 画面出现。它调用 Umi `ResetSystem(EfiResetWarm)`，不是强制重启。若没看到该提示或屏幕报告 `EFI_RESET_WARM returned`，先停止，不启动读取器。Fastboot 出现后再次完成第 2 步的身份检查，再运行 `& $fb -s $s boot $reader`。读取器在 RAM 中启动 Linux，只读挂载 pstore，通过 ACM 反复传输上一轮的审计帧，不提供 shell，保留原先约 35 秒的自动重启。
-4. 看到 `UFD1 END` 和本轮 ID 后，在第一个终端按 Ctrl+C。运行 `python "$p\boot\uefi\verify-fdt-replay.py" $raw 本轮16位ID "$raw.fdt.txt"`。只有 ID、字节数和 CRC32 全对才输出新文件。**传输完整**和**审计 PASS**是两件事：正确回放的 `INCOMPLETE` 也有诊断价值。
+4. 看到 `UFD1 END` 和本轮 ID 后，在第一个终端按 Ctrl+C。运行 `python "$p\boot\loaders\edk2\verify-fdt-replay.py" $raw 本轮16位ID "$raw.fdt.txt"`。只有 ID、字节数和 CRC32 全对才输出新文件。**传输完整**和**审计 PASS**是两件事：正确回放的 `INCOMPLETE` 也有诊断价值。
 
 如果 ACM 已连接但报 `no retained frame`，优先排查温重启保留、pstore、是否隔了一次系统启动；如果根本未枚举，先看 `.events`。若已回原系统，可对管理员取出的 `/var/lib/systemd/pstore/console-ramoops-0` 直接运行同一个校验器。记录器封帧之前的崩溃、其他早期固件输出、Linux EFI 交接不在本路径覆盖范围。
 

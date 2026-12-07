@@ -63,7 +63,7 @@ jobs:
             bash tools/verify/check-umi-nas-package.sh "${packages[0]}" "$evidence/kernel/include/config/kernel.release"
           } 2>&1 | tee "$evidence/nas-module-package-test.log"
       - name: Prepare native fnOS acceptance handoff
-        if: ${{ !startsWith(env.PROFILE, 'lab-') }}
+        if: ${{ env.PROFILE == 'release' || env.PROFILE == 'csot-60' || env.PROFILE == 'csot-90' }}
         run: |
           evidence="$RUNNER_TEMP/umi/evidence"
           packages=("$evidence/"*-qualcomm-sm8250-xiaomi-umi-csot*.tar.gz)

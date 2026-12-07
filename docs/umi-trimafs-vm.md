@@ -15,7 +15,7 @@
 | QEMU 用户态 | 上一版 Umi 原生 Btrfs `rootfs.img`，SHA-256 `fbabd1484df1773e0d9871380cd2a4734dd631ecf087aeb7c8e3d962f62a9715` |
 | 实验 ARM64 `Image`（非 `boot.img`，无配套模块包） | SHA-256 `2b24d650f64a0a0a9c2a3a183c4a5457de650c2d29f0c6974e85c9c37a14b761` |
 
-复现只在**私有临时 Linux 源码副本**：从 Umi 预打补丁树和其最终 `.config` 开始；从上述社区 Git 提交用 `git archive` 取出原始 LF 字节（不是 Windows 自动转 CRLF 后的补丁），依次 `git apply`，首个失败即停止。应用本地后置修正，保留所有原作者声明；启用 `EXPORTFS`、`FS_TRIM_ACL`、`TRIMAFS2_FS`，`ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-` 下 `olddefconfig` 后编译 `Image`。此流程**未接到** `rekernel`、正式镜像组装或发布。社区全系列还改动 Btrfs、MD RAID、NFS、VFS 等；不能把这份 `Image` 与原 Umi 模块或 ZFS 包混用。正式集成需审计补丁/许可证与对外模块 ABI，针对同一内核重新编译并验收，不能仅按注册名或同一版本号替换文件。
+复现只在**私有临时 Linux 源码副本**：从 Umi 预打补丁树和其最终 `.config` 开始；从上述社区 Git 提交用 `git archive` 取出原始 LF 字节（不是 Windows 自动转 CRLF 后的补丁），依次 `git apply`，首个失败即停止。应用本地后置修正，保留所有原作者声明；启用 `EXPORTFS`、`FS_TRIM_ACL`、`TRIMAFS2_FS`，`ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-` 下 `olddefconfig` 后编译 `Image`。此流程**未接到** 迁移前的 `rekernel`、正式镜像组装或发布。社区全系列还改动 Btrfs、MD RAID、NFS、VFS 等；不能把这份 `Image` 与原 Umi 模块或 ZFS 包混用。正式集成需审计补丁/许可证与对外模块 ABI，针对同一内核重新编译并验收，不能仅按注册名或同一版本号替换文件。
 
 ## 为什么“挂载成功”还不够
 

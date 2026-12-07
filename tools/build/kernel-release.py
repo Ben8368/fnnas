@@ -97,7 +97,7 @@ def pack(kernel, module_root, output, profile, source):
 
 
 def release_api(repo, path):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "fnnas-umi-kernel"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "sm8250-umi-kernel"}
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -482,7 +482,9 @@ def main():
         request.add_argument("--run-id", required=request is candidate, type=int)
         request.add_argument("--run-attempt", required=request is candidate, type=int)
     for request in [commands.choices[name] for name in ("query", "fetch", "audit-tag", "fetch-candidate", "fetch-local", "promote")]:
-        request.add_argument("--source-repo", default=os.environ.get("GITHUB_REPOSITORY"),
+        request.add_argument("--source-repo",
+                             default=os.environ.get("GITHUB_REPOSITORY")
+                             if request in (promotion, candidate, local) else None,
                              help="build source OWNER/REPO (defaults to catalog for query/fetch)")
         request.add_argument("--source-branch", default=DEFAULT_BRANCH)
     promotion.add_argument("--operator", help="authorized GitHub login; required with --publish")

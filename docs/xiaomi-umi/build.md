@@ -20,7 +20,7 @@
 
 完整输出包含 `boot.img`、`rootfs.img`、`dtbo.img`、`lineage-dtbo.json`、`SHA256SUMS` 和 `FLASH.md`。获得明确授权后，按随包文档执行 `dtbo → userdata → boot`，不要求 RAM 探针。保留 Android 时改用 [RAM 探针](ram-probe.md)。
 
-若使用 CI 清单：
+若使用 CI 清单（含源码仓库、分支、SHA、profile、Run ID、Attempt、包摘要）：
 
 ```bash
 ./tools/build/image.sh native-acceptance /path/to/fnos-acceptance.tsv
@@ -112,6 +112,7 @@ CI 来源使用：
 sudo ./tools/build/image.sh native-debug \
   "$FNOS_BASE" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   "$STOCK_DTBO" "$DTBO_INDEX" \
+  --source-repo "$SOURCE_REPO" --source-branch main \
   --source "$FULL_SHA" --profile csot-90 --run-id "$RUN_ID" \
   --run-attempt "$ATTEMPT" --package-sha256 "$PACKAGE_SHA256"
 ```
