@@ -2,7 +2,7 @@ name: UMI CI
 on:
   pull_request:
   push:
-    branches: [codex/qualcomm-sm8250, 'pr/qualcomm-*']
+    branches: [main]
 
 permissions:
   contents: read
@@ -39,10 +39,10 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y device-tree-compiler
       - name: Boot tooling tests
-        run: python -B -m unittest discover -v -s make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tests
+        run: python -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
       - name: CSOT DTB verifier tests
         if: runner.os == 'Linux'
-        run: python -B -m unittest discover -v -s make-fnnas/qualcomm/sm8250/kernel/config/csot/tests
+        run: python -B -m unittest discover -v -s devices/xiaomi/umi/kernel/csot/tests
 
   # ── Linux-only checks (shell lint + DTC + bash tests) ─────────────────
   checks:
@@ -52,8 +52,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y device-tree-compiler
-      - run: bash make-fnnas/qualcomm/sm8250/scripts/ci-check.sh
+      - run: sudo apt-get update -qq && sudo apt-get install -y device-tree-compiler python3-yaml
+      - run: bash tools/verify/ci-check.sh
 
   base-image-audit:
     runs-on: ubuntu-24.04
@@ -69,4 +69,4 @@ jobs:
       - name: Audit generated ext4 and Btrfs images
         run: |
           sudo env LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
-            FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v -s make-fnnas/qualcomm/sm8250/scripts/tests
+            FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests

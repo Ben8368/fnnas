@@ -1,23 +1,15 @@
 name: Build Umi kernel
 on:
   push:
-    branches: [codex/qualcomm-sm8250, 'pr/qualcomm-*']
+    branches: [main]
     paths:
       - '.github/workflows/build-kernel.yml'
-      - 'make-fnnas/qualcomm/sm8250/kernel/**'
-      - 'make-fnnas/qualcomm/sm8250/boot/abl-android-v2/recovery/**'
-      - 'make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tests/**'
-      - 'make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tools/pack-abl-v2.py'
-      - 'make-fnnas/qualcomm/sm8250/boot/abl-android-v2/tools/make-ram-probe.py'
-      - 'make-fnnas/qualcomm/sm8250/sources/**'
-      - 'make-fnnas/qualcomm/sm8250/scripts/build-kernel.sh'
-      - 'make-fnnas/qualcomm/sm8250/scripts/kernel-release.py'
-      - 'make-fnnas/qualcomm/sm8250/scripts/rekernel.sh'
-      - 'make-fnnas/boards/xiaomi-umi.yml'
-      - 'make-fnnas/fnnas-files/different-files/xiaomi-umi/**'
-      - 'make-fnnas/fnnas-files/platform-files/qualcomm/**'
-      - 'rekernel'
-      - 'make-fnnas/qualcomm/sm8250/scripts/ci-build.sh'
+      - 'platforms/qualcomm/sm8250/**'
+      - 'devices/xiaomi/umi/**'
+      - 'boot/formats/android-boot-v2/**'
+      - 'tools/build/**'
+      - 'tools/verify/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,6 +19,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
@@ -48,7 +41,7 @@ jobs:
           df -h "$RUNNER_TEMP"
           test "$(df -BG --output=avail "$RUNNER_TEMP" | tail -1 | tr -dc '0-9')" -ge 25
       - name: Build and verify selected kernel profile
-        run: bash make-fnnas/qualcomm/sm8250/scripts/ci-build.sh "$PROFILE" "$RUNNER_TEMP/umi"
+        run: bash tools/build/ci-build.sh "$PROFILE" "$RUNNER_TEMP/umi"
       - name: Test Umi RAM Recovery protocol and built-in kernel support
         if: ${{ !startsWith(env.PROFILE, 'lab-') }}
         shell: bash
@@ -56,7 +49,7 @@ jobs:
           evidence="$RUNNER_TEMP/umi/evidence"
           {
             cat "$evidence/project.sha" "$evidence/kernel-source.tsv"
-            bash make-fnnas/qualcomm/sm8250/boot/abl-android-v2/recovery/test-linux.sh "$evidence/kernel/.config"
+            bash devices/xiaomi/umi/boot/abl/recovery/test-linux.sh "$evidence/kernel/.config"
           } 2>&1 | tee "$evidence/recovery-test.log"
       - name: Verify NAS modules in the packaged Umi kernel
         if: ${{ !startsWith(env.PROFILE, 'lab-') }}
@@ -67,7 +60,7 @@ jobs:
           [[ ${#packages[@]} == 1 && -f ${packages[0]} ]]
           {
             cat "$evidence/project.sha" "$evidence/kernel-source.tsv"
-            bash make-fnnas/qualcomm/sm8250/scripts/check-umi-nas-package.sh "${packages[0]}" "$evidence/kernel/include/config/kernel.release"
+            bash tools/verify/check-umi-nas-package.sh "${packages[0]}" "$evidence/kernel/include/config/kernel.release"
           } 2>&1 | tee "$evidence/nas-module-package-test.log"
       - name: Prepare native fnOS acceptance handoff
         if: ${{ !startsWith(env.PROFILE, 'lab-') }}
@@ -77,18 +70,16 @@ jobs:
           [[ ${#packages[@]} == 1 && -f ${packages[0]} ]]
           digest=$(sha256sum < "${packages[0]}")
           digest=${digest%% *}
-          printf '%s\t%s\t%s\t%s\t%s\n' \
-            "$GITHUB_SHA" "$PROFILE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest" \
-            > "$evidence/fnos-acceptance.tsv"
+          printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$PROFILE" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest" > "$evidence/fnos-acceptance.tsv"
           {
-            echo '### Native fnOS acceptance'
+            echo '### Native fnOS acceptance (local only)'
             echo
-            echo 'On the Linux builder, copy this command into the checkout:'
+            echo 'Download this run’s artifact, then run from the Linux checkout:'
             echo
             echo '```bash'
-            printf '%s %s %s %s %s %s %s\n' "printf '%s\t%s\t%s\t%s\t%s\n'" \
-              "$GITHUB_SHA" "$PROFILE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest" \
-              '| ./renas -b xiaomi-umi native-acceptance /dev/stdin'
+            echo './tools/build/image.sh native-acceptance fnos-acceptance.tsv'
             echo '```'
             echo
             printf 'The same record is in `fnos-acceptance.tsv` in `%s`.\n' \

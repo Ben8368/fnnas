@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0-only
+schema: 1
+platform: qualcomm-sm8250
+device: xiaomi-umi
+vendor_stages: [xbl, abl]
+paths:
+  abl-linux:
+    status: maintained
+    envelope: android-boot-v2
+    payload: linux-initramfs-dtb
+    stock_dtbo_preflight: required-for-device-use
+  abl-edk2-diagnostics:
+    status: experimental
+    envelope: android-boot-v2
+    payload: bootshim-edk2-ram-fat
+    stock_dtbo_preflight: required-for-device-use
+    linux_efi_handoff: unverified
+  u-boot-native:
+    status: planned

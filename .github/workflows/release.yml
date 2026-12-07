@@ -1,0 +1,26 @@
+name: Audit an existing promoted kernel tag
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact promoted tag (no upload or repository writes)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check tag, release, and evidence digests (metadata only)
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/build/kernel-release.py audit-tag "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"

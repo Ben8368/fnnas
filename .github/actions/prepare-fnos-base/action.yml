@@ -26,7 +26,7 @@ runs:
         LIBGUESTFS_BACKEND: direct
         LIBGUESTFS_BACKEND_SETTINGS: force_tcg
       run: |
-        renas="$GITHUB_ACTION_PATH/../../../renas"
+        verify="$GITHUB_ACTION_PATH/../../../tools/verify/image.sh"
         extra=()
         if [[ -n $INPUT_ROOTFS_ARCHIVE ]]; then extra+=(--rootfs-archive "$INPUT_ROOTFS_ARCHIVE"); fi
-        bash "$renas" -b xiaomi-umi inspect "$INPUT_IMAGE" --output "$INPUT_OUTPUT" --sha256 "$INPUT_SHA256" "${extra[@]}"
+        bash "$verify" base "$INPUT_IMAGE" --output "$INPUT_OUTPUT" --sha256 "$INPUT_SHA256" "${extra[@]}"

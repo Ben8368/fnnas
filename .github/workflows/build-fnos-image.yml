@@ -1,0 +1,28 @@
+name: Build and audit fnOS image fixtures
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['distributions/fnos/**', 'devices/xiaomi/umi/rootfs-overlay/**', 'tools/build/image.sh', 'tools/verify/image.sh', '.github/workflows/build-fnos-image.yml']
+permissions:
+  contents: read
+concurrency:
+  group: build-fnos-image-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-guestfs linux-image-virtual btrfs-progs
+      - name: Assemble and audit disposable ext4/Btrfs fixtures (no vendor payload)
+        run: |
+          tools/build/image.sh native --help
+          sudo env LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
+            FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v \
+            -s distributions/fnos/scripts/tests -p test_base_image.py

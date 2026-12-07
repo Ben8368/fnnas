@@ -1,0 +1,43 @@
+name: Build experimental Umi UEFI
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['boot/loaders/edk2/**', 'devices/xiaomi/umi/boot/**', 'tools/build/uefi.sh', 'tools/source/fetch.sh', '.github/workflows/build-uefi.yml']
+permissions:
+  contents: read
+concurrency:
+  group: build-uefi-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch pinned EDK2 and prepare host tools
+        run: |
+          tools/source/fetch.sh edk2 "$RUNNER_TEMP/edk2"
+          sudo apt-get update -qq
+          sudo apt-get install -y dosfstools mtools
+          (cd "$RUNNER_TEMP/edk2" && ./setup_env.sh -p apt)
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build and verify Linux-only firmware (not Linux boot)
+        run: |
+          tools/build/uefi.sh "$RUNNER_TEMP/edk2" "$RUNNER_TEMP/umi-uefi"
+          tools/verify/image.sh uefi "$RUNNER_TEMP/umi-uefi"
+          (cd "$RUNNER_TEMP/umi-uefi" && sha256sum -c SHA256SUMS)
+          python3 -B boot/loaders/edk2/test-relay-board.py "$RUNNER_TEMP/edk2"
+          python3 -B boot/loaders/edk2/test-fdt-replay.py
+      # Retain logs and manifests only, not firmware blobs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: umi-uefi-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/umi-uefi/*.log
+            ${{ runner.temp }}/umi-uefi/overlay-manifest.json
+            ${{ runner.temp }}/umi-uefi/SHA256SUMS
+          if-no-files-found: warn
