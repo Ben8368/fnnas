@@ -7,6 +7,8 @@
 - **EDK2 / UEFI**：实验性。保留 EFI 诊断、横屏、内存图、FDT 和 USB 温重启回放证据；未验证完整 Linux EFI Stub、`ExitBootServices()` 或 fnOS UEFI 启动。
 - **U-Boot、FIT、extlinux、GRUB**：规划项，无当前支持。Debian / Ubuntu 发行版接口预留，旧版 Debian 只保留外部历史资料。
 
+**发布状态：** 新的 Linux 6.18.67 构建停在原有 TDM 补丁冲突。引导、镜像与真机覆盖范围见[迁移报告](docs/architecture/migration-report.md)。
+
 ```bash
 ./tools/device/info.sh
 ./tools/build/kernel.sh query auto

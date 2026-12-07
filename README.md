@@ -12,6 +12,8 @@ Independent mobile Linux board support for the **Xiaomi Mi 10 (Umi)** and its **
 
 ## Build on a Linux host
 
+**Release status:** Standalone ABL packaging, EDK2 builds and native fnOS image assembly have passed host-side checks. The new Linux 6.18.67 build stops at a pre-existing TDM patch conflict; see the [migration report](docs/architecture/migration-report.md).
+
 ```bash
 ./tools/device/info.sh
 ./tools/build/kernel.sh query auto
